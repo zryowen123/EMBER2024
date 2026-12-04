@@ -151,10 +151,15 @@ To classify one file, download the models (or just the ones you need) and run:
 ```
 python examples/detect_sample.py /path/to/sample.bin
 python examples/detect_sample.py /path/to/sample.bin --tags packer,behavior --json
+python examples/detect_sample.py /path/to/sample.bin --tags packer,behavior \
+    --config config/tag_labels.json
 ```
 
 The script detects the file type, loads the matching malicious/benign model, and
-extracts features once. Family and tag models are opt-in.
+extracts features once. Family and tag models are opt-in. Their outputs are class
+indices by default because the model files do not embed label names; pass
+`--config config/tag_labels.json` to print names instead (`tag?=...` marks a label
+that held-out evidence did not confirm). Without `--config` nothing changes.
 
 
 ## Dataset Methodology

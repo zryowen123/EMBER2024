@@ -1,6 +1,9 @@
 """Tests for examples/detect_sample.py (no model downloads required)."""
 
 import importlib.util
+import json
+import os
+import tempfile
 import types
 import zipfile
 from pathlib import Path
@@ -69,6 +72,84 @@ def test_parse_tags():
 def test_empty_file_rejected():
     with pytest.raises(ValueError):
         detect_sample.detect(b"", MODEL_DIR, file_type="all")
+
+
+CONFIG = {
+    "version": 1,
+    "labels": {"behavior": ["adware", None, "downloader"]},
+    "low_confidence": {"behavior": [2]},
+}
+
+
+@pytest.fixture()
+def write_config():
+    """Write a config to a temp file and return its path."""
+    paths = []
+
+    def _write(payload, name="cfg.json"):
+        fd, path = tempfile.mkstemp(suffix="-" + name, text=True)
+        with os.fdopen(fd, "w") as f:
+            f.write(payload if isinstance(payload, str) else json.dumps(payload))
+        paths.append(path)
+        return Path(path)
+
+    yield _write
+    for path in paths:
+        Path(path).unlink(missing_ok=True)
+
+
+def test_load_label_config(write_config):
+    table = detect_sample.load_label_config(write_config(CONFIG))["behavior"]
+    assert table["labels"] == ["adware", None, "downloader"]
+    assert table["low"] == {2}
+
+
+def test_load_label_config_rejects_bad_input(write_config):
+    with pytest.raises(ValueError, match="cannot read"):
+        detect_sample.load_label_config(Path("/nonexistent/cfg.json"))
+
+    with pytest.raises(ValueError, match="not valid JSON"):
+        detect_sample.load_label_config(write_config("{not json"))
+
+    with pytest.raises(ValueError, match="unsupported version"):
+        detect_sample.load_label_config(write_config({"version": 2, "labels": {}}))
+
+    with pytest.raises(ValueError, match="must be a list"):
+        detect_sample.load_label_config(write_config({"version": 1, "labels": {"x": 5}}))
+
+
+def test_labelled_without_config_keeps_indices():
+    assert detect_sample._labelled(2, 0.9, None) == {"index": 2, "prob": 0.9}
+
+
+def test_labelled_with_config(write_config):
+    table = detect_sample.load_label_config(write_config(CONFIG))["behavior"]
+    assert detect_sample._labelled(0, 0.9, table) == {
+        "index": 0, "prob": 0.9, "tag": "adware", "verified": True,
+    }
+    # index 2 is flagged low-confidence in the config
+    assert detect_sample._labelled(2, 0.5, table)["verified"] is False
+    # unnamed class (null in the config) and out-of-range index stay raw
+    assert "tag" not in detect_sample._labelled(1, 0.5, table)
+    assert "tag" not in detect_sample._labelled(99, 0.5, table)
+
+
+def test_format_group():
+    entries = [
+        {"index": 0, "prob": 0.9, "tag": "adware", "verified": True},
+        {"index": 2, "prob": 0.5, "tag": "downloader", "verified": False},
+    ]
+    text, unconfirmed = detect_sample._format_group(entries, "(none)")
+    assert text == "adware=0.9000, downloader?=0.5000"
+    assert unconfirmed is True
+
+    text, unconfirmed = detect_sample._format_group(
+        [{"index": 7, "prob": 0.4}], "(none)"
+    )
+    assert text == "#7=0.4000   [indices only]"
+    assert unconfirmed is False
+
+    assert detect_sample._format_group([], "(none)") == ("(none)", False)
 
 
 @pytest.mark.skipif(

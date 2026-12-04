@@ -11,10 +11,14 @@ extra (sometimes large) models:
     python examples/detect_sample.py sample.bin --json
     python examples/detect_sample.py sample.bin --tags packer,behavior
     python examples/detect_sample.py sample.bin --family
+    python examples/detect_sample.py sample.bin --tags behavior \\
+        --config config/tag_labels.json
 
 Notes:
 - Family and tag outputs are class/tag *indices*: the model files do not embed
   label names, and create_vectorized_features() does not persist its label_map.
+  Pass --config to translate those indices into names (see config/tag_labels.json).
+  Without --config the output is unchanged: indices only.
 - The score is not a calibrated probability; pick --threshold for your
   acceptable false-positive rate.
 - Static analysis only: the sample is never executed.
@@ -55,6 +59,71 @@ TAG_MODELS = {
 }
 
 FAMILY_FILE = "EMBER2024_family.model"
+
+# Schema version of the index -> label table written by
+# examples/build_tag_label_config.py.
+CONFIG_VERSION = 1
+
+
+def load_label_config(path: Path) -> dict[str, dict]:
+    """Load an index->label table and normalise it for fast lookup.
+
+    Returns ``{task: {"labels": [name | None, ...], "low": {index, ...}}}``.
+    ``None`` in ``labels`` marks a class whose name could not be recovered.
+    """
+    try:
+        raw = json.loads(path.read_text())
+    except OSError as exc:
+        raise ValueError(f"cannot read config {path}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"config {path} is not valid JSON: {exc}") from exc
+
+    if not isinstance(raw, dict):
+        raise ValueError(f"config {path}: expected a JSON object at top level")
+
+    version = raw.get("version", CONFIG_VERSION)
+    if version != CONFIG_VERSION:
+        raise ValueError(
+            f"config {path}: unsupported version {version!r} "
+            f"(this build understands version {CONFIG_VERSION})"
+        )
+
+    labels = raw.get("labels") or {}
+    low = raw.get("low_confidence") or {}
+    if not isinstance(labels, dict):
+        raise ValueError(f"config {path}: 'labels' must be an object")
+    if not isinstance(low, dict):
+        raise ValueError(f"config {path}: 'low_confidence' must be an object")
+
+    table = {}
+    for task, names in labels.items():
+        if not isinstance(names, list):
+            raise ValueError(f"config {path}: labels[{task!r}] must be a list")
+        flagged = low.get(task) or []
+        if not isinstance(flagged, list):
+            raise ValueError(f"config {path}: low_confidence[{task!r}] must be a list")
+        try:
+            flagged = {int(i) for i in flagged}
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"config {path}: low_confidence[{task!r}] must hold integers"
+            ) from exc
+        table[task] = {
+            "labels": [name if isinstance(name, str) else None for name in names],
+            "low": flagged,
+        }
+    return table
+
+
+def _labelled(index: int, prob: float, table: dict | None) -> dict:
+    """Build one tag/family entry, adding the name when the table covers it."""
+    item = {"index": index, "prob": prob}
+    if table is not None and 0 <= index < len(table["labels"]):
+        name = table["labels"][index]
+        if name:
+            item["tag"] = name
+            item["verified"] = index not in table["low"]
+    return item
 
 
 def detect_file_type(data: bytes) -> str:
@@ -119,8 +188,14 @@ def detect(
     family: bool = False,
     family_top_k: int = 5,
     tags: tuple[str, ...] = (),
+    label_config: dict | None = None,
 ) -> dict:
-    """Run the requested model layers on one sample and return a result dict."""
+    """Run the requested model layers on one sample and return a result dict.
+
+    ``label_config`` is optional; when given (see ``load_label_config``) tag and
+    family entries also carry a ``tag`` name plus a ``verified`` flag. Omitting
+    it keeps the original indices-only output.
+    """
     if not data:
         raise ValueError("cannot analyze an empty file")
 
@@ -148,8 +223,9 @@ def detect(
         family_model = lgb.Booster(model_file=str(_model_path(models_dir, FAMILY_FILE)))
         probs = np.asarray(family_model.predict([features])[0], dtype=np.float64)
         top = np.argsort(probs)[::-1][: max(1, family_top_k)]
+        family_table = (label_config or {}).get("family")
         result["family_top_k"] = [
-            {"index": int(i), "prob": float(probs[i])} for i in top
+            _labelled(int(i), float(probs[i]), family_table) for i in top
         ]
 
     if tags:
@@ -166,8 +242,9 @@ def detect(
             )
             active = np.flatnonzero(probs >= tag_threshold)
             active = active[np.argsort(probs[active])[::-1]]
+            table = (label_config or {}).get(task)
             result["tags"][task] = [
-                {"index": int(i), "prob": float(probs[i])} for i in active
+                _labelled(int(i), float(probs[i]), table) for i in active
             ]
 
     return result
@@ -189,6 +266,28 @@ def _parse_tags(value: str) -> tuple[str, ...]:
     return tasks
 
 
+def _format_entry(item: dict) -> str:
+    """Render one tag/family entry, falling back to '#index' without a config."""
+    name = item.get("tag")
+    if not name:
+        return f"#{item['index']}={item['prob']:.4f}"
+    suffix = "" if item.get("verified", True) else "?"
+    return f"{name}{suffix}={item['prob']:.4f}"
+
+
+def _format_group(items: list[dict], empty: str) -> tuple[str, bool]:
+    """Render a list of entries; also report whether a name is unconfirmed."""
+    if not items:
+        return empty, False
+    text = ", ".join(_format_entry(item) for item in items)
+    if not any("tag" in item for item in items):
+        text += "   [indices only]"
+    unconfirmed = any(
+        item.get("tag") and not item.get("verified", True) for item in items
+    )
+    return text, unconfirmed
+
+
 def _print_human(sample: Path, digest: str, result: dict) -> None:
     print(f"Sample:      {sample}")
     print(f"SHA256:      {digest}")
@@ -198,14 +297,17 @@ def _print_human(sample: Path, digest: str, result: dict) -> None:
         f"Score:       {result['score']:.6f} "
         f"(threshold {result['threshold']:.2f}) -> {result['verdict'].upper()}"
     )
+    unconfirmed = False
     if "family_top_k" in result:
-        pairs = ", ".join(
-            f"#{item['index']}={item['prob']:.4f}" for item in result["family_top_k"]
-        )
-        print(f"Family top:  {pairs or '(none)'}   [indices only]")
+        text, flag = _format_group(result["family_top_k"], "(none)")
+        unconfirmed |= flag
+        print(f"Family top:  {text}")
     for task, items in result.get("tags", {}).items():
-        pairs = ", ".join(f"#{item['index']}={item['prob']:.4f}" for item in items)
-        print(f"{task:13s}{pairs or '(none above threshold)'}   [indices only]")
+        text, flag = _format_group(items, "(none above threshold)")
+        unconfirmed |= flag
+        print(f"{task:13s}{text}")
+    if unconfirmed:
+        print("(? = label not confirmed by held-out evidence)")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -236,6 +338,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tags", default="",
                         help="comma-separated tag models to run, or 'all': "
                              + ", ".join(TAG_MODELS))
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="index -> label table (e.g. config/tag_labels.json) used to name "
+             "tag/family results; without it indices are printed as-is",
+    )
     parser.add_argument("--json", action="store_true", dest="as_json",
                         help="emit JSON instead of human-readable text")
     args = parser.parse_args(argv)
@@ -244,6 +353,14 @@ def main(argv: list[str] | None = None) -> int:
         data = args.sample.read_bytes()
     except OSError as exc:
         parser.error(f"cannot read {args.sample}: {exc}")
+
+    label_config = None
+    if args.config is not None:
+        try:
+            label_config = load_label_config(args.config)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
 
     try:
         result = detect(
@@ -255,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
             family=args.family,
             family_top_k=args.family_top_k,
             tags=_parse_tags(args.tags),
+            label_config=label_config,
         )
     except (ValueError, FileNotFoundError) as exc:
         print(f"error: {exc}", file=sys.stderr)
