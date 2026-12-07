@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import pickle
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -109,3 +110,43 @@ def test_evaluate_tag_requires_both_classes():
     )
     assert result["roc_auc"] is None
     assert "no positives" in result["skipped"]
+
+
+class _TtyStream:
+    def __init__(self):
+        self.data = []
+
+    def isatty(self):
+        return True
+
+    def write(self, text):
+        self.data.append(text)
+
+    def flush(self):
+        pass
+
+
+def test_progress_bar_tty_draws_one_line():
+    stream = _TtyStream()
+    bar = eval_behavior.ProgressBar(2, "eval", enabled=True, stream=stream)
+    bar.update(1, "tag0")
+    bar.update(1, "tag0")
+    bar.close()
+    text = "".join(stream.data)
+    assert text.startswith("\r")
+    assert "2/2" in text
+    assert "100.0%" in text
+    assert text.endswith("\n")
+
+
+def test_progress_bar_plain_and_disabled(capsys):
+    bar = eval_behavior.ProgressBar(2, "eval", enabled=True, stream=sys.stderr)
+    bar.update(1)
+    bar.update(1)
+    bar.close()
+    assert "eval 2/2 (100%)" in capsys.readouterr().err
+
+    quiet = eval_behavior.ProgressBar(2, "eval", enabled=False, stream=sys.stderr)
+    quiet.update(2)
+    quiet.close()
+    assert capsys.readouterr().err == ""

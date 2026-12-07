@@ -47,8 +47,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import pickle
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -61,6 +63,92 @@ from sklearn.metrics import (
 
 FEATURE_DIM = 2568
 DEFAULT_TAG_LABELS = Path(__file__).resolve().parent.parent / "config" / "tag_labels.json"
+
+
+# --------------------------------------------------------------------------- #
+# Progress
+# --------------------------------------------------------------------------- #
+
+
+class ProgressBar:
+    """Minimal dependency-free progress bar written to stderr.
+
+    On a tty it draws in place; when stderr is a pipe/file (or progress is
+    forced there) it prints at most ~ten plain lines. ``update`` is throttled
+    so a fast per-chunk loop does not slow prediction down.
+    """
+
+    def __init__(
+        self,
+        total: int,
+        label: str = "eval",
+        enabled: bool = True,
+        stream=sys.stderr,
+        width: int = 28,
+    ):
+        self.total = max(1, int(total))
+        self.count = 0
+        self.label = label
+        self.enabled = enabled
+        self.stream = stream
+        self.width = width
+        self.plain = not bool(getattr(stream, "isatty", lambda: False)())
+        self.start = time.monotonic()
+        self._last_draw = 0.0
+        self._last_len = 0
+        self._next_plain = 0
+
+    def update(self, n: int = 1, detail: str = "") -> None:
+        self.count = min(self.total, self.count + n)
+        if not self.enabled:
+            return
+        done = self.count >= self.total
+        now = time.monotonic()
+
+        if self.plain:
+            if not done and self.count < self._next_plain:
+                return
+            self._next_plain = self.count + max(1, self.total // 10)
+            self.stream.write(
+                f"{self.label} {self.count}/{self.total} "
+                f"({self.count / self.total:.0%})"
+                + (f"  {detail}" if detail else "")
+                + "\n"
+            )
+            self.stream.flush()
+            return
+
+        if not done and now - self._last_draw < 0.1:
+            return
+        self._last_draw = now
+        fraction = self.count / self.total
+        filled = int(self.width * fraction)
+        bar = "#" * filled + "-" * (self.width - filled)
+        elapsed = max(now - self.start, 1e-9)
+        rate = self.count / elapsed
+        eta = (self.total - self.count) / rate if rate > 0 else 0.0
+        text = (
+            f"\r{self.label} [{bar}] {self.count}/{self.total} "
+            f"{fraction:6.1%} {rate:5.2f} it/s ETA {_format_seconds(eta)}"
+        )
+        if detail:
+            text += f"  {detail}"
+        self.stream.write(text + " " * max(0, self._last_len - len(text)))
+        self.stream.flush()
+        self._last_len = len(text)
+
+    def close(self) -> None:
+        if self.enabled and not self.plain and self._last_len:
+            self.stream.write("\n")
+            self.stream.flush()
+            self._last_len = 0
+
+
+def _format_seconds(seconds: float) -> str:
+    seconds = int(round(seconds))
+    if seconds >= 3600:
+        return f"{seconds // 3600}h{seconds % 3600 // 60:02d}m"
+    return f"{seconds // 60}m{seconds % 60:02d}s"
 
 
 # --------------------------------------------------------------------------- #
@@ -221,12 +309,20 @@ def check_label_map(data_dir: Path, nclasses: int) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def predict_scores(booster, X: np.memmap, rows: np.ndarray, chunk_size: int) -> np.ndarray:
-    """Predict in bounded-memory chunks."""
+def predict_scores(
+    booster,
+    X: np.memmap,
+    rows: np.ndarray,
+    chunk_size: int,
+    on_chunk=None,
+) -> np.ndarray:
+    """Predict in bounded-memory chunks, reporting each finished chunk."""
     scores = np.empty(rows.size, dtype=np.float64)
     for start in range(0, rows.size, chunk_size):
         stop = min(start + chunk_size, rows.size)
         scores[start:stop] = booster.predict(np.asarray(X[rows[start:stop]]))
+        if on_chunk is not None:
+            on_chunk()
     return scores
 
 
@@ -382,6 +478,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--chunk-size", type=int, default=50_000,
                         help="prediction chunk size (default: 50000)")
+    progress = parser.add_mutually_exclusive_group()
+    progress.add_argument(
+        "--progress", dest="progress", action="store_true", default=None,
+        help="show a progress bar on stderr (default: on when stderr is a tty)",
+    )
+    progress.add_argument(
+        "--no-progress", dest="progress", action="store_false",
+        help="disable the progress bar",
+    )
     parser.add_argument("--json-out", type=Path, default=None,
                         help="write all metrics as JSON")
     return parser
@@ -533,6 +638,8 @@ def main(argv: list[str] | None = None) -> int:
 
     tag_by_index = resolve_tag_names(args, nclasses)
     wanted = parse_tag_filter(args.tags, tag_by_index)
+    if wanted is not None and not wanted:
+        raise SystemExit("no tags selected")
 
     rows = np.arange(nrows)
     if args.max_rows is not None:
@@ -545,15 +652,35 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
 
+    selected = [
+        index for index in range(nclasses)
+        if wanted is None or index in wanted
+    ]
+    chunks_per_tag = max(1, math.ceil(rows.size / args.chunk_size))
+    progress = ProgressBar(
+        len(selected) * chunks_per_tag,
+        "eval",
+        enabled=args.progress if args.progress is not None else sys.stderr.isatty(),
+    )
+
     results: list[dict] = []
-    for index, booster in enumerate(boosters):
-        if wanted is not None and index not in wanted:
-            continue
-        col = np.asarray(y[rows, index])
-        scores = predict_scores(booster, X, rows, args.chunk_size)
-        result = evaluate_tag(col, scores, args.threshold, args.target_fpr)
-        result.update(index=index, tag=tag_by_index[index])
-        results.append(result)
+    try:
+        for index in selected:
+            col = np.asarray(y[rows, index])
+            detail = (
+                f"{format_name(index, tag_by_index[index])} "
+                f"({len(results) + 1}/{len(selected)}, "
+                f"{int(col.sum()):,} pos)"
+            )
+            scores = predict_scores(
+                boosters[index], X, rows, args.chunk_size,
+                on_chunk=lambda: progress.update(1, detail),
+            )
+            result = evaluate_tag(col, scores, args.threshold, args.target_fpr)
+            result.update(index=index, tag=tag_by_index[index])
+            results.append(result)
+    finally:
+        progress.close()
 
     summary = summarise(results, args.threshold, args.target_fpr)
     print_report(args, rows.size, len(boosters), results, summary)
