@@ -1,0 +1,579 @@
+#!/usr/bin/env python3
+"""Evaluate a pickled multi-label (one-vs-rest) EMBER2024 tag model.
+
+The benchmark ships tag models (behavior, file_property, ...) as a pickled
+Python list with one binary LightGBM booster per tag, so ``eval_lgbm.py`` and
+``eval_dataset.py`` cannot read them. This script scores every tag on the
+vectorized **test** split and reports per-tag metrics.
+
+Data layout (from ``examples/vectorize_fast.py --label-type behavior``)::
+
+    DATA/X_test.dat         float32 (N x 2568)
+    DATA/y_test.dat         int32   (N x K)   columns in the training label order
+    DATA/vectorize_meta.json   contains "label_map": {tag: index}
+
+Tag names come from ``--tags-json``, which accepts any of:
+
+* the table written by ``train_behavior.py`` (``<model>.tags.json``):
+  ``{"labels": {"behavior": [tag, ...]}, "tag_to_index": {...}}``
+* ``config/tag_labels.json``: ``{"labels": {"behavior": [tag, ...]}}``
+* ``vectorize_meta.json``: ``{"label_map": {tag: index}}``
+* a bare ``{tag: index}`` object.
+
+Without a tag table the columns are reported as ``#index`` (the model files
+themselves embed no names).
+
+Example::
+
+    python examples/eval_behavior.py data/vectorized \\
+        model/EMBER2024_behavior.model \\
+        --json-out behavior_eval.json
+
+Notes
+-----
+* Only the test split is evaluated: the vectorizer writes behavior labels for
+  train/test, but the challenge split is vectorized with the binary ``label``
+  field and has no tags.
+* Duplicate rows in the published test JSONL are *not* removed here: the
+  vectorized ``.dat`` files do not carry ``sha256``. Duplicates double the
+  reported ``positives`` but do not bias ROC AUC / AP. Use
+  ``examples/eval_dataset.py``'s per-file ``sha256`` dedup if exact counts
+  matter.
+* ``is_unbalance=True`` means the scores are not calibrated probabilities, so
+  treat ``--threshold 0.5`` as an operating point to inspect, not a truth.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pickle
+import sys
+from pathlib import Path
+
+import numpy as np
+from sklearn.metrics import (
+    average_precision_score,
+    precision_recall_curve,
+    roc_auc_score,
+    roc_curve,
+)
+
+FEATURE_DIM = 2568
+DEFAULT_TAG_LABELS = Path(__file__).resolve().parent.parent / "config" / "tag_labels.json"
+
+
+# --------------------------------------------------------------------------- #
+# Loading
+# --------------------------------------------------------------------------- #
+
+
+def load_boosters(path: Path) -> list:
+    """Load the pickled list-of-boosters layout used by the tag models."""
+    try:
+        with path.open("rb") as handle:
+            boosters = pickle.load(handle)
+    except (OSError, pickle.UnpicklingError) as exc:
+        raise SystemExit(f"cannot read {path}: {exc}") from exc
+    if not isinstance(boosters, list) or not boosters:
+        raise SystemExit(
+            f"{path} is not a non-empty pickled list of boosters; this script "
+            "only evaluates multi-label tag models"
+        )
+    for index, booster in enumerate(boosters):
+        if not hasattr(booster, "predict") or not hasattr(booster, "num_feature"):
+            raise SystemExit(
+                f"{path}: entry {index} is {type(booster).__name__}, expected a "
+                "LightGBM Booster"
+            )
+        if booster.num_feature() != FEATURE_DIM:
+            raise SystemExit(
+                f"{path}: booster {index} expects {booster.num_feature()} "
+                f"features, but EMBER2024 feature version 3 has {FEATURE_DIM}"
+            )
+    return boosters
+
+
+def _names_from_index_map(
+    mapping: dict, key: str, nclasses: int
+) -> list[str | None]:
+    """Invert a ``{tag: index}`` object into a positional name list."""
+    names: list[str | None] = [None] * nclasses
+    for tag, index in mapping.items():
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            raise SystemExit(f"{key} holds a non-integer index for {tag!r}")
+        if not 0 <= index < nclasses:
+            raise SystemExit(
+                f"{key} index {index} for {tag!r} is outside 0..{nclasses - 1}"
+            )
+        names[index] = str(tag)
+    return names
+
+
+def names_from_mapping(raw: dict, label_type: str, nclasses: int) -> list[str | None] | None:
+    """Turn any supported index->tag structure into a positional name list."""
+    labels = raw.get("labels")
+    if isinstance(labels, dict):
+        names = labels.get(label_type)
+        if names is None and len(labels) == 1:
+            names = next(iter(labels.values()))
+        if isinstance(names, list):
+            return [name if isinstance(name, str) else None for name in names]
+
+    for key in ("label_map", "tag_to_index"):
+        mapping = raw.get(key)
+        if isinstance(mapping, dict) and mapping:
+            return _names_from_index_map(mapping, key, nclasses)
+
+    # A bare {tag: index} object, provided every value looks like an index.
+    if raw and all(
+        isinstance(value, (int, str)) and not isinstance(value, bool)
+        for value in raw.values()
+    ):
+        try:
+            return _names_from_index_map(raw, "tag map", nclasses)
+        except SystemExit:
+            return None
+    return None
+
+
+def load_tag_names(path: Path | None, label_type: str, nclasses: int) -> list[str | None]:
+    """Load a positional tag-name table, falling back to ``#index`` labels."""
+    if path is None:
+        return [None] * nclasses
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise SystemExit(f"cannot read {path}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"{path} is not valid JSON: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise SystemExit(f"{path}: expected a JSON object at top level")
+
+    names = names_from_mapping(raw, label_type, nclasses)
+    if names is None:
+        raise SystemExit(
+            f"{path}: no tag table found (expected 'labels', 'label_map' or "
+            "'tag_to_index')"
+        )
+    if len(names) != nclasses:
+        raise SystemExit(
+            f"{path} lists {len(names)} tags but the model has {nclasses} "
+            "boosters / y_test.dat has "
+            f"{nclasses} columns; the table does not match this model"
+        )
+    return names
+
+
+def open_test_data(data_dir: Path) -> tuple[np.memmap, np.memmap]:
+    """Memory-map X_test.dat / y_test.dat (no full-array copy)."""
+    X_path = data_dir / "X_test.dat"
+    y_path = data_dir / "y_test.dat"
+    for path in (X_path, y_path):
+        if not path.is_file():
+            raise SystemExit(
+                f"missing file: {path}\n"
+                "Vectorize the test split with examples/vectorize_fast.py "
+                "--label-type behavior first."
+            )
+
+    X = np.memmap(X_path, dtype=np.float32, mode="r")
+    if X.size % FEATURE_DIM != 0:
+        raise SystemExit(
+            f"{X_path} holds {X.size} float32 values, not a multiple of "
+            f"{FEATURE_DIM}"
+        )
+    nrows = X.size // FEATURE_DIM
+    X = X.reshape(nrows, FEATURE_DIM)
+
+    y = np.memmap(y_path, dtype=np.int32, mode="r")
+    if nrows == 0 or y.size % nrows != 0:
+        raise SystemExit(
+            f"{y_path} holds {y.size} values but {X_path} has {nrows} rows; "
+            "expected an (N x K) multi-label matrix"
+        )
+    nclasses = y.size // nrows
+    y = y.reshape(nrows, nclasses)
+    return X, y
+
+
+def check_label_map(data_dir: Path, nclasses: int) -> None:
+    """Cross-check the vectorizer's saved label map against the y columns."""
+    meta_path = data_dir / "vectorize_meta.json"
+    if not meta_path.is_file():
+        return
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    saved = meta.get("label_map")
+    if isinstance(saved, dict) and len(saved) != nclasses:
+        raise SystemExit(
+            f"{meta_path} lists {len(saved)} tags but y_test.dat has "
+            f"{nclasses} columns; the vectors do not match this run"
+        )
+
+
+# --------------------------------------------------------------------------- #
+# Scoring and metrics
+# --------------------------------------------------------------------------- #
+
+
+def predict_scores(booster, X: np.memmap, rows: np.ndarray, chunk_size: int) -> np.ndarray:
+    """Predict in bounded-memory chunks."""
+    scores = np.empty(rows.size, dtype=np.float64)
+    for start in range(0, rows.size, chunk_size):
+        stop = min(start + chunk_size, rows.size)
+        scores[start:stop] = booster.predict(np.asarray(X[rows[start:stop]]))
+    return scores
+
+
+def evaluate_tag(
+    col: np.ndarray,
+    scores: np.ndarray,
+    threshold: float,
+    target_fpr: float,
+) -> dict:
+    """Compute metrics for one tag; AUC-style metrics need both classes."""
+    n = int(col.size)
+    positives = int(np.count_nonzero(col == 1))
+    negatives = n - positives
+    result: dict = {
+        "positives": positives,
+        "negatives": negatives,
+        "roc_auc": None,
+        "ap": None,
+        "precision": None,
+        "recall": None,
+        "f1": None,
+        "best_f1": None,
+        "best_f1_threshold": None,
+        "tp": None,
+        "fp": None,
+        "fn": None,
+        "tpr_at_target_fpr": None,
+        "achieved_fpr": None,
+    }
+    if positives == 0 or negatives == 0:
+        result["skipped"] = (
+            "no positives in the evaluated rows" if positives == 0
+            else "no negatives in the evaluated rows"
+        )
+        return result
+
+    result["roc_auc"] = float(roc_auc_score(col, scores))
+    result["ap"] = float(average_precision_score(col, scores))
+
+    predicted = scores >= threshold
+    tp = int(np.count_nonzero(predicted & (col == 1)))
+    fp = int(np.count_nonzero(predicted & (col == 0)))
+    fn = positives - tp
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / positives if positives else 0.0
+    result.update(
+        tp=tp,
+        fp=fp,
+        fn=fn,
+        precision=precision,
+        recall=recall,
+        f1=2 * precision * recall / (precision + recall)
+        if precision + recall else 0.0,
+    )
+
+    precision_curve, recall_curve, pr_thresholds = precision_recall_curve(col, scores)
+    denominator = precision_curve + recall_curve
+    f1_curve = np.divide(
+        2 * precision_curve * recall_curve,
+        denominator,
+        out=np.zeros_like(denominator),
+        where=denominator > 0,
+    )
+    if f1_curve.size:
+        best = int(np.argmax(f1_curve))
+        result["best_f1"] = float(f1_curve[best])
+        if pr_thresholds.size:
+            result["best_f1_threshold"] = float(
+                pr_thresholds[min(best, pr_thresholds.size - 1)]
+            )
+
+    # Keep every operating point: with drop_intermediate=True, a perfectly
+    # separated tag collapses to (0, 0) and (1, 1) and the nearest point to a
+    # small target FPR would be (0, 0), reporting TPR=0.
+    fpr, tpr, _ = roc_curve(col, scores, drop_intermediate=False)
+    nearest = int(np.argmin(np.abs(fpr - target_fpr)))
+    result["tpr_at_target_fpr"] = float(tpr[nearest])
+    result["achieved_fpr"] = float(fpr[nearest])
+    return result
+
+
+def summarise(results: list[dict], threshold: float, target_fpr: float) -> dict:
+    """Macro averages over evaluable tags plus a micro F1 over decisions."""
+    evaluable = [r for r in results if r["roc_auc"] is not None]
+    summary: dict = {
+        "tags": len(results),
+        "evaluable": len(evaluable),
+        "skipped": [
+            {"index": r["index"], "tag": r["tag"], "reason": r.get("skipped")}
+            for r in results if r["roc_auc"] is None
+        ],
+        "threshold": threshold,
+        "target_fpr": target_fpr,
+        "macro": {},
+        "micro": {},
+    }
+    if not evaluable:
+        return summary
+
+    summary["macro"] = {
+        key: float(np.mean([r[key] for r in evaluable]))
+        for key in ("roc_auc", "ap", "f1", "best_f1", "tpr_at_target_fpr")
+        if all(r[key] is not None for r in evaluable)
+    }
+    tp = sum(r["tp"] for r in evaluable)
+    fp = sum(r["fp"] for r in evaluable)
+    fn = sum(r["fn"] for r in evaluable)
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    summary["micro"] = {
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "precision": precision,
+        "recall": recall,
+        "f1": 2 * precision * recall / (precision + recall)
+        if precision + recall else 0.0,
+    }
+    return summary
+
+
+# --------------------------------------------------------------------------- #
+# CLI
+# --------------------------------------------------------------------------- #
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Evaluate a pickled multi-label (OvR) EMBER2024 tag model on the "
+            "vectorized test split."
+        )
+    )
+    parser.add_argument("data_dir", type=Path,
+                        help="directory with X_test.dat, y_test.dat")
+    parser.add_argument("model_path", type=Path,
+                        help="pickled list of LightGBM boosters")
+    parser.add_argument("--label-type", default="behavior",
+                        help="tag task name used to pick the name list "
+                             "(default: behavior)")
+    parser.add_argument("--tags-json", type=Path, default=None,
+                        help="index -> tag table (default: <model>.tags.json "
+                             "if it exists, else config/tag_labels.json)")
+    parser.add_argument("--tags", default="",
+                        help="comma-separated tag names or indices to evaluate "
+                             "(default: all)")
+    parser.add_argument("--threshold", type=float, default=0.5,
+                        help="decision threshold for P/R/F1 (default: 0.5)")
+    parser.add_argument("--target-fpr", type=float, default=0.01,
+                        help="FPR at which to report TPR (default: 0.01)")
+    parser.add_argument("--max-rows", type=int, default=None,
+                        help="randomly subsample this many test rows")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--chunk-size", type=int, default=50_000,
+                        help="prediction chunk size (default: 50000)")
+    parser.add_argument("--json-out", type=Path, default=None,
+                        help="write all metrics as JSON")
+    return parser
+
+
+def resolve_tag_names(args: argparse.Namespace, nclasses: int) -> list[str | None]:
+    if args.tags_json is not None:
+        print(f"Tag names: {args.tags_json}")
+        return load_tag_names(args.tags_json, args.label_type, nclasses)
+
+    # train_behavior.py writes the table next to the model.
+    candidate = args.model_path.with_suffix(".tags.json")
+    if candidate.is_file():
+        return load_tag_names(candidate, args.label_type, nclasses)
+
+    # Fall back to the reconstructed table for the released benchmark model.
+    if DEFAULT_TAG_LABELS.is_file():
+        try:
+            names = load_tag_names(DEFAULT_TAG_LABELS, args.label_type, nclasses)
+        except SystemExit as exc:
+            print(
+                f"warning: {exc}\n"
+                "warning: reporting column indices; pass --tags-json for this "
+                "model's own table",
+                file=sys.stderr,
+            )
+            return [None] * nclasses
+        print(
+            f"warning: {candidate} is missing; using {DEFAULT_TAG_LABELS}, whose "
+            "order is only valid for the released benchmark model",
+            file=sys.stderr,
+        )
+        return names
+
+    print("warning: no tag table found; reporting column indices only")
+    return [None] * nclasses
+
+
+def parse_tag_filter(spec: str, tag_by_index: list[str | None]) -> set[int] | None:
+    if not spec.strip():
+        return None
+    by_name = {name: i for i, name in enumerate(tag_by_index) if name}
+    wanted: set[int] = set()
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if part in by_name:
+            wanted.add(by_name[part])
+        elif part.isdigit() and 0 <= int(part) < len(tag_by_index):
+            wanted.add(int(part))
+        else:
+            known = ", ".join(name for name in tag_by_index if name) or "none"
+            raise SystemExit(f"unknown tag {part!r}; known tags: {known}")
+    return wanted
+
+
+def format_name(index: int, name: str | None) -> str:
+    return name if name else f"#{index}"
+
+
+def print_report(
+    args: argparse.Namespace,
+    nrows: int,
+    nboosters: int,
+    results: list[dict],
+    summary: dict,
+) -> None:
+    evaluated = "" if summary["tags"] == nboosters else f", {summary['tags']} evaluated"
+    print(f"Data: {args.data_dir}")
+    print(f"Model: {args.model_path} ({nboosters} boosters{evaluated})")
+    print(f"Rows: {nrows:,}  threshold: {args.threshold:g}  "
+          f"target FPR: {args.target_fpr:g}")
+    print(
+        f"Evaluable tags: {summary['evaluable']} / {summary['tags']}"
+        + (f" (skipped {len(summary['skipped'])})" if summary["skipped"] else "")
+    )
+    if summary["macro"]:
+        macro = summary["macro"]
+        print(
+            "Macro: "
+            f"ROC AUC={macro.get('roc_auc', float('nan')):.4f}  "
+            f"AP={macro.get('ap', float('nan')):.4f}  "
+            f"F1@{args.threshold:g}={macro.get('f1', float('nan')):.4f}  "
+            f"best F1={macro.get('best_f1', float('nan')):.4f}  "
+            f"TPR@{args.target_fpr:g} FPR="
+            f"{macro.get('tpr_at_target_fpr', float('nan')):.4f}"
+        )
+    if summary["micro"]:
+        micro = summary["micro"]
+        print(
+            "Micro: "
+            f"P={micro['precision']:.4f}  R={micro['recall']:.4f}  "
+            f"F1={micro['f1']:.4f}  (tp={micro['tp']:,} fp={micro['fp']:,} "
+            f"fn={micro['fn']:,})"
+        )
+    if summary["skipped"]:
+        names = ", ".join(
+            f"{format_name(r['index'], r['tag'])} ({r['reason']})"
+            for r in summary["skipped"]
+        )
+        print(f"Skipped: {names}")
+
+    header = (
+        f"{'idx':>3}  {'tag':<22} {'pos':>8} {'AUC':>7} {'AP':>7} "
+        f"{'F1@thr':>7} {'bestF1':>7} {'TPR@fpr':>8}"
+    )
+    print()
+    print(header)
+    print("-" * len(header))
+    for r in sorted(
+        (r for r in results if r["roc_auc"] is not None),
+        key=lambda r: r["ap"],
+    ):
+        print(
+            f"{r['index']:>3}  {format_name(r['index'], r['tag']):<22} "
+            f"{r['positives']:>8,} {r['roc_auc']:>7.4f} {r['ap']:>7.4f} "
+            f"{r['f1']:>7.4f} {r['best_f1']:>7.4f} "
+            f"{r['tpr_at_target_fpr']:>8.4f}"
+        )
+    print("\n(sorted by AP, weakest first; 'TPR@fpr' is TPR at the nearest "
+          f"FPR to {args.target_fpr:g})")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+
+    if not 0 <= args.threshold <= 1:
+        raise SystemExit("--threshold must be in [0, 1]")
+    if not 0 <= args.target_fpr <= 1:
+        raise SystemExit("--target-fpr must be in [0, 1]")
+    if args.chunk_size <= 0:
+        raise SystemExit("--chunk-size must be positive")
+    if not args.data_dir.is_dir():
+        raise SystemExit(f"not a directory: {args.data_dir}")
+    if not args.model_path.is_file():
+        raise SystemExit(f"model file not found: {args.model_path}")
+
+    boosters = load_boosters(args.model_path)
+    X, y = open_test_data(args.data_dir)
+    nrows, nclasses = y.shape
+    check_label_map(args.data_dir, nclasses)
+    if len(boosters) != nclasses:
+        raise SystemExit(
+            f"{args.model_path} holds {len(boosters)} boosters but "
+            f"{args.data_dir / 'y_test.dat'} has {nclasses} tag columns; the "
+            "model and the vectors were not produced with the same label map"
+        )
+
+    tag_by_index = resolve_tag_names(args, nclasses)
+    wanted = parse_tag_filter(args.tags, tag_by_index)
+
+    rows = np.arange(nrows)
+    if args.max_rows is not None:
+        if args.max_rows <= 0:
+            raise SystemExit("--max-rows must be positive")
+        if args.max_rows < nrows:
+            rows = np.sort(
+                np.random.default_rng(args.seed).choice(
+                    nrows, args.max_rows, replace=False
+                )
+            )
+
+    results: list[dict] = []
+    for index, booster in enumerate(boosters):
+        if wanted is not None and index not in wanted:
+            continue
+        col = np.asarray(y[rows, index])
+        scores = predict_scores(booster, X, rows, args.chunk_size)
+        result = evaluate_tag(col, scores, args.threshold, args.target_fpr)
+        result.update(index=index, tag=tag_by_index[index])
+        results.append(result)
+
+    summary = summarise(results, args.threshold, args.target_fpr)
+    print_report(args, rows.size, len(boosters), results, summary)
+
+    if args.json_out is not None:
+        payload = {
+            "data_dir": str(args.data_dir),
+            "model": str(args.model_path),
+            "label_type": args.label_type,
+            "rows": int(rows.size),
+            "feature_dim": FEATURE_DIM,
+            "summary": summary,
+            "tags": results,
+        }
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        args.json_out.write_text(json.dumps(payload, indent=2) + "\n",
+                                 encoding="utf-8")
+        print(f"Metrics JSON: {args.json_out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

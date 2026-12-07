@@ -143,6 +143,7 @@ ember2024-notebook.ipynb -- Explore the EMBER2024 dataset
 train_lgbm.py -- Train a LightGBM classifier
 eval_lgbm.py -- Evaluate a classifier on the test and challenge sets
 eval_dataset.py -- Evaluate a model on downloaded test/challenge JSONL (eval_lgbm.py protocol)
+eval_behavior.py -- Evaluate a pickled multi-label tag model on the test split
 detect_sample.py -- Detect a single file with the benchmark models
 ```
 
@@ -160,6 +161,20 @@ extracts features once. Family and tag models are opt-in. Their outputs are clas
 indices by default because the model files do not embed label names; pass
 `--config config/tag_labels.json` to print names instead (`tag?=...` marks a label
 that held-out evidence did not confirm). Without `--config` nothing changes.
+
+To evaluate a trained multi-label (behavior, packer, ...) model on the
+vectorized test split:
+
+```
+python examples/eval_behavior.py data/vectorized model/EMBER2024_behavior.model \
+    --tags-json model/EMBER2024_behavior.tags.json --json-out behavior_eval.json
+```
+
+It scores each tag independently and reports per-tag ROC AUC, AP, precision/
+recall/F1 at a threshold, best F1, and TPR at a target FPR, plus macro and micro
+summaries. Only the test split is used: the challenge split carries the binary
+`label` field rather than tags. Tag names come from the `.tags.json` written by
+`train_behavior.py`; without one, columns are reported as `#index`.
 
 
 ## Dataset Methodology
