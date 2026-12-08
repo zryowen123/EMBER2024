@@ -1,0 +1,510 @@
+{
+  "version": 1,
+  "source": {
+    "mapping": "strict tag mapping integrated in this file; unmapped reasons are in auxiliary_reasons",
+    "label_order": "model/Behavior.tags.json (93 labels)",
+    "do_not_use": "config/tag_labels.json (92-label benchmark order)"
+  },
+  "rules": {
+    "mapped": "tag is a subtype/synonym of the product type; technique/capability tags are unmapped",
+    "merge": "merge only within one product type; label = OR(member tags); score = max(member tag scores)",
+    "unknown": "malicious sample with no mapped tag; C default treats it as all-negative with weight 1",
+    "min_train_positives": 100,
+    "untrained": "keep the label column; skip training that tag; exclude it from product aggregation",
+    "auxiliary": "unmapped tags stay in the source data/model; not product labels; optional auxiliary output"
+  },
+  "threat_types": [
+    {
+      "k": "virus",
+      "v": "病毒"
+    },
+    {
+      "k": "trojan",
+      "v": "木马"
+    },
+    {
+      "k": "worm",
+      "v": "蠕虫"
+    },
+    {
+      "k": "backdoor",
+      "v": "后门"
+    },
+    {
+      "k": "ransom",
+      "v": "勒索软件"
+    },
+    {
+      "k": "downloader",
+      "v": "下载器"
+    },
+    {
+      "k": "dropper",
+      "v": "释放器"
+    },
+    {
+      "k": "adware",
+      "v": "广告"
+    },
+    {
+      "k": "script",
+      "v": "脚本"
+    },
+    {
+      "k": "macro",
+      "v": "宏病毒"
+    },
+    {
+      "k": "exploit",
+      "v": "漏洞利用"
+    },
+    {
+      "k": "phish",
+      "v": "网络钓鱼"
+    },
+    {
+      "k": "risktool",
+      "v": "风险工具"
+    },
+    {
+      "k": "packed",
+      "v": "加壳软件"
+    },
+    {
+      "k": "heur",
+      "v": "启发式检测"
+    },
+    {
+      "k": "botnet",
+      "v": "僵尸网络"
+    },
+    {
+      "k": "apt",
+      "v": "APT"
+    },
+    {
+      "k": "dga",
+      "v": "DGA域名"
+    },
+    {
+      "k": "spyware",
+      "v": "间谍软件"
+    },
+    {
+      "k": "multi",
+      "v": "复合型病毒"
+    },
+    {
+      "k": "coinminer",
+      "v": "挖矿"
+    },
+    {
+      "k": "keylogger",
+      "v": "键盘记录器"
+    },
+    {
+      "k": "hcftool",
+      "v": "高对抗工具"
+    }
+  ],
+  "product_types": {
+    "virus": {
+      "name_zh": "病毒",
+      "tags": [
+        "virus",
+        "infector"
+      ],
+      "merge_rationale": "virus 直接；infector 是文件感染型病毒"
+    },
+    "trojan": {
+      "name_zh": "木马",
+      "tags": [
+        "banker",
+        "gamethief",
+        "passwordstealer",
+        "stealer"
+      ],
+      "merge_rationale": "banker/gamethief/passwordstealer/stealer 都是窃密木马"
+    },
+    "worm": {
+      "name_zh": "蠕虫",
+      "tags": [
+        "worm"
+      ],
+      "merge_rationale": "worm 直接"
+    },
+    "backdoor": {
+      "name_zh": "后门",
+      "tags": [
+        "backdoor",
+        "remoteshell",
+        "webshell"
+      ],
+      "merge_rationale": "backdoor 直接；remoteshell/webshell 是后门子类；webshell 仅 .NET"
+    },
+    "ransom": {
+      "name_zh": "勒索软件",
+      "tags": [
+        "ransom",
+        "lockscreen"
+      ],
+      "merge_rationale": "ransom 直接；lockscreen 是锁屏勒索"
+    },
+    "downloader": {
+      "name_zh": "下载器",
+      "tags": [
+        "downloader"
+      ],
+      "merge_rationale": "downloader 直接"
+    },
+    "dropper": {
+      "name_zh": "释放器",
+      "tags": [
+        "dropper"
+      ],
+      "merge_rationale": "dropper 直接"
+    },
+    "adware": {
+      "name_zh": "广告",
+      "tags": [
+        "adware",
+        "clicker",
+        "hijacker",
+        "hotbar",
+        "toolbar"
+      ],
+      "merge_rationale": "adware 直接；clicker/hotbar/toolbar 是广告/PUP；hijacker 按产品桶归入"
+    },
+    "exploit": {
+      "name_zh": "漏洞利用",
+      "tags": [
+        "exploit"
+      ],
+      "merge_rationale": "exploit 直接"
+    },
+    "phish": {
+      "name_zh": "网络钓鱼",
+      "tags": [
+        "phishing"
+      ],
+      "merge_rationale": "phishing 直接"
+    },
+    "risktool": {
+      "name_zh": "风险工具",
+      "tags": [
+        "binder",
+        "cracktool",
+        "crypter",
+        "cryptor",
+        "fakealert",
+        "fakeantivirus",
+        "gamehack",
+        "gametool",
+        "hacktool",
+        "keygen",
+        "patcher",
+        "pua",
+        "riskware"
+      ],
+      "merge_rationale": "工具/PUA 产品桶；fakealert/fakeantivirus 按产品桶归入"
+    },
+    "packed": {
+      "name_zh": "加壳软件",
+      "tags": [
+        "packed"
+      ],
+      "merge_rationale": "packed 直接，属性标签"
+    },
+    "botnet": {
+      "name_zh": "僵尸网络",
+      "tags": [
+        "ircbot"
+      ],
+      "merge_rationale": "ircbot 是 IRC 僵尸网络"
+    },
+    "spyware": {
+      "name_zh": "间谍软件",
+      "tags": [
+        "spyware"
+      ],
+      "merge_rationale": "spyware 直接"
+    },
+    "coinminer": {
+      "name_zh": "挖矿",
+      "tags": [
+        "coinminer"
+      ],
+      "merge_rationale": "coinminer 直接"
+    },
+    "keylogger": {
+      "name_zh": "键盘记录器",
+      "tags": [
+        "keylogger"
+      ],
+      "merge_rationale": "keylogger 直接"
+    }
+  },
+  "tag_product": {
+    "adware": "adware",
+    "backdoor": "backdoor",
+    "banker": "trojan",
+    "binder": "risktool",
+    "clicker": "adware",
+    "coinminer": "coinminer",
+    "cracktool": "risktool",
+    "crypter": "risktool",
+    "cryptor": "risktool",
+    "downloader": "downloader",
+    "dropper": "dropper",
+    "exploit": "exploit",
+    "fakealert": "risktool",
+    "fakeantivirus": "risktool",
+    "gamehack": "risktool",
+    "gametool": "risktool",
+    "hacktool": "risktool",
+    "hijacker": "adware",
+    "hotbar": "adware",
+    "infector": "virus",
+    "ircbot": "botnet",
+    "keygen": "risktool",
+    "keylogger": "keylogger",
+    "lockscreen": "ransom",
+    "packed": "packed",
+    "passwordstealer": "trojan",
+    "patcher": "risktool",
+    "phishing": "phish",
+    "pua": "risktool",
+    "ransom": "ransom",
+    "remoteshell": "backdoor",
+    "riskware": "risktool",
+    "spyware": "spyware",
+    "stealer": "trojan",
+    "toolbar": "adware",
+    "virus": "virus",
+    "webshell": "backdoor",
+    "worm": "worm",
+    "gamethief": "trojan"
+  },
+  "tag_confidence": {
+    "adware": "direct",
+    "backdoor": "direct",
+    "banker": "parent",
+    "binder": "parent",
+    "clicker": "parent",
+    "coinminer": "direct",
+    "cracktool": "parent",
+    "crypter": "parent",
+    "cryptor": "parent",
+    "downloader": "direct",
+    "dropper": "direct",
+    "exploit": "direct",
+    "fakealert": "bucket",
+    "fakeantivirus": "bucket",
+    "gamehack": "parent",
+    "gametool": "parent",
+    "hacktool": "direct",
+    "hijacker": "bucket",
+    "hotbar": "parent",
+    "infector": "parent",
+    "ircbot": "parent",
+    "keygen": "parent",
+    "keylogger": "direct",
+    "lockscreen": "parent",
+    "packed": "direct",
+    "passwordstealer": "parent",
+    "patcher": "parent",
+    "phishing": "direct",
+    "pua": "direct",
+    "ransom": "direct",
+    "remoteshell": "parent",
+    "riskware": "direct",
+    "spyware": "direct",
+    "stealer": "parent",
+    "toolbar": "parent",
+    "virus": "direct",
+    "webshell": "parent",
+    "worm": "direct",
+    "gamethief": "parent"
+  },
+  "auxiliary_tags": [
+    "antiav",
+    "antifw",
+    "antivm",
+    "autorun",
+    "avkill",
+    "bho",
+    "blocker",
+    "bundler",
+    "bypassuac",
+    "ddos",
+    "delfiles",
+    "dialer",
+    "disabler",
+    "dllhijack",
+    "dllhijacker",
+    "email",
+    "encoder",
+    "fakapp",
+    "fakeapp",
+    "fakedoc",
+    "fakeinstall",
+    "flooder",
+    "fraud",
+    "hiddenapp",
+    "hideproc",
+    "hoax",
+    "iframe",
+    "injector",
+    "installer",
+    "joke",
+    "killfiles",
+    "killproc",
+    "loader",
+    "monitor",
+    "nettool",
+    "notifier",
+    "proxy",
+    "psdownload",
+    "redirector",
+    "regrun",
+    "rootkit",
+    "runner",
+    "scanner",
+    "selfdel",
+    "selfmod",
+    "server",
+    "servstart",
+    "sms",
+    "smssend",
+    "spam",
+    "sshbruteforce",
+    "startpage",
+    "vbinject",
+    "wiper"
+  ],
+  "uncovered_types": [
+    {
+      "k": "script",
+      "v": "脚本",
+      "reason": "behavior 标签中没有脚本类别（script 在 file_property 中）"
+    },
+    {
+      "k": "macro",
+      "v": "宏病毒",
+      "reason": "behavior 标签中没有宏相关标签"
+    },
+    {
+      "k": "heur",
+      "v": "启发式检测",
+      "reason": "检测判定方式，不属于行为标签"
+    },
+    {
+      "k": "apt",
+      "v": "APT",
+      "reason": "攻击者/活动属性，需结合 group 标签"
+    },
+    {
+      "k": "dga",
+      "v": "DGA域名",
+      "reason": "behavior 标签中没有 DGA 标签"
+    },
+    {
+      "k": "multi",
+      "v": "复合型病毒",
+      "reason": "需由多个标签组合推断，没有单一来源标签"
+    },
+    {
+      "k": "hcftool",
+      "v": "高对抗工具",
+      "reason": "标签集中只有对抗技术（antiav/rootkit 等），没有可直接归入的工具类别"
+    }
+  ],
+  "training": {
+    "label_order": "model/Behavior.tags.json",
+    "min_train_positives": 100,
+    "unknown_policy_default": "C_all_negative_weight_1",
+    "unknown_policies": {
+      "C": 1.0,
+      "B": 0.2,
+      "A": 0.0
+    },
+    "merge_label": "or",
+    "merge_score": "max",
+    "unmerged_untrained": "keep_label_skip_training",
+    "auxiliary_output": false
+  },
+  "evaluation": {
+    "primary": "conservative_all_test_rows",
+    "secondary": "labeled_subset_if_binary_labels_available",
+    "target_fpr": 0.01,
+    "metrics": [
+      "ap",
+      "best_f1",
+      "f1_at_0.5",
+      "tpr_at_fpr_0.01"
+    ]
+  },
+  "summary": {
+    "mapped_tags": 39,
+    "product_types": 16,
+    "auxiliary_tags": 54,
+    "uncovered_types": 7,
+    "label_order_count": 93
+  },
+  "auxiliary_reasons": {
+    "antiav": "对抗技术，不是威胁类别",
+    "antifw": "对抗技术，不是威胁类别",
+    "antivm": "对抗技术，不是威胁类别",
+    "autorun": "持久化技术，不是威胁类别",
+    "avkill": "对抗技术，不是威胁类别",
+    "bho": "浏览器辅助对象组件，无法确定类别",
+    "blocker": "功能描述，无法确定类别",
+    "bundler": "捆绑安装行为，无法确定类别",
+    "bypassuac": "提权技术，不是威胁类别",
+    "ddos": "攻击能力，非僵尸网络类别本身",
+    "delfiles": "破坏性行为，体系中没有擦除/破坏类",
+    "dialer": "拨号器，体系中没有对应类型",
+    "disabler": "对抗技术，不是威胁类别",
+    "dllhijack": "劫持技术，不是威胁类别",
+    "dllhijacker": "劫持技术，不是威胁类别",
+    "email": "投递/传播方式，不是威胁类别",
+    "encoder": "编码/混淆技术，不是加壳类别",
+    "fakapp": "仿冒应用，实际载荷类别不确定",
+    "fakeapp": "仿冒应用，实际载荷类别不确定",
+    "fakedoc": "伪装文档，实际载荷类别不确定",
+    "fakeinstall": "伪装安装，实际载荷类别不确定",
+    "flooder": "攻击能力，无法确定类别",
+    "fraud": "功能描述，无法确定类别",
+    "hiddenapp": "隐藏技术，不是威胁类别",
+    "hideproc": "隐藏技术，不是威胁类别",
+    "hoax": "恶作剧程序，体系中没有对应类型",
+    "iframe": "页面注入技术，不是漏洞利用类别",
+    "injector": "进程注入技术，不是威胁类别",
+    "installer": "安装器，不是威胁类别",
+    "joke": "恶作剧程序，体系中没有对应类型",
+    "killfiles": "破坏性行为，体系中没有擦除/破坏类",
+    "killproc": "对抗技术，不是威胁类别",
+    "loader": "加载技术，与释放器不等价",
+    "monitor": "监控功能，可能为正常软件",
+    "nettool": "网络工具，意图不确定",
+    "notifier": "功能描述，无法确定类别",
+    "proxy": "功能组件，无法确定类别",
+    "psdownload": "PowerShell 下载行为，不是下载器类别",
+    "redirector": "跳转行为，无法确定类别",
+    "regrun": "持久化技术，不是威胁类别",
+    "rootkit": "体系没有 rootkit 类型，不强行并入高对抗工具",
+    "runner": "执行技术，与释放器不等价",
+    "scanner": "扫描工具，意图不确定",
+    "selfdel": "对抗技术，不是威胁类别",
+    "selfmod": "自修改技术，不能确定为病毒",
+    "server": "组件描述，无法确定类别",
+    "servstart": "持久化技术，不是威胁类别",
+    "sms": "短信行为，可能是正常应用或间谍软件",
+    "smssend": "短信行为，可能是正常应用或间谍软件",
+    "spam": "发送垃圾信息的行为，不是僵尸网络类别本身",
+    "sshbruteforce": "爆破技术/工具，无法确定类别",
+    "startpage": "主页篡改行为，不是广告类别本身",
+    "vbinject": "注入技术，不是威胁类别",
+    "wiper": "破坏性行为，体系中没有擦除/破坏类"
+  }
+}

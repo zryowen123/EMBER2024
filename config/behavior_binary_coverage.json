@@ -1,0 +1,1188 @@
+{
+  "version": 1,
+  "source_sample": {
+    "weeks": [
+      "2024-11-10_2024-11-16",
+      "2024-11-17_2024-11-23",
+      "2024-11-24_2024-11-30",
+      "2024-12-01_2024-12-07"
+    ],
+    "types": [
+      "Win32",
+      "Win64",
+      "Dot_Net",
+      "APK",
+      "ELF",
+      "PDF"
+    ],
+    "rows": 201998,
+    "note": "4 个 test 周的行为标签按文件类型计数；稀有标签可能抽样未命中"
+  },
+  "summary": {
+    "behavior_tags": 93,
+    "mapped": 39,
+    "unmapped": 54,
+    "observed_in_binary": 84,
+    "unverified_tag": [
+      "avkill",
+      "crypter",
+      "fakapp",
+      "hijacker",
+      "hotbar",
+      "infector",
+      "monitor",
+      "smssend",
+      "vbinject"
+    ],
+    "not_binary_tags": [],
+    "semantic_caveats": {
+      "webshell": "仅 .NET PE 形态可检测，文本 webshell 需脚本引擎",
+      "phishing": "抽样中仅见于 PDF"
+    },
+    "types_not_coverable_from_behavior": [
+      "script",
+      "macro",
+      "heur",
+      "apt",
+      "dga",
+      "multi",
+      "hcftool"
+    ]
+  },
+  "entries": {
+    "adware": {
+      "mapped_to": [
+        "adware"
+      ],
+      "tier": "B",
+      "observed": {
+        "Win32": 932,
+        "Win64": 14,
+        "Dot_Net": 29,
+        "APK": 441
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "antiav": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 13,
+        "Dot_Net": 1
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "antifw": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 8
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "antivm": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 6,
+        "Win64": 9,
+        "Dot_Net": 19
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "autorun": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 638,
+        "Win64": 8,
+        "Dot_Net": 35
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "avkill": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {},
+      "scope": "unverified",
+      "binary_capable": true,
+      "binary_verified": false
+    },
+    "backdoor": {
+      "mapped_to": [
+        "backdoor"
+      ],
+      "tier": "A",
+      "observed": {
+        "Win32": 12558,
+        "Win64": 105,
+        "Dot_Net": 1584,
+        "APK": 8,
+        "ELF": 585
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "banker": {
+      "mapped_to": [
+        "trojan"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 204,
+        "Win64": 33,
+        "Dot_Net": 7,
+        "APK": 441,
+        "ELF": 28
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "bho": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 36
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "binder": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 8,
+        "Dot_Net": 7
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "blocker": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 141,
+        "Win64": 2,
+        "Dot_Net": 3
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "bundler": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 3
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "bypassuac": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 3,
+        "Win64": 16,
+        "Dot_Net": 5
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "clicker": {
+      "mapped_to": [
+        "adware"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 176,
+        "Dot_Net": 3,
+        "APK": 22
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "coinminer": {
+      "mapped_to": [
+        "coinminer"
+      ],
+      "tier": "A",
+      "observed": {
+        "Win32": 225,
+        "Win64": 269,
+        "Dot_Net": 53,
+        "APK": 3,
+        "ELF": 23
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "cracktool": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 55,
+        "Win64": 5
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "crypter": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {},
+      "scope": "unverified",
+      "binary_capable": true,
+      "binary_verified": false
+    },
+    "cryptor": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 68,
+        "Win64": 2,
+        "Dot_Net": 41
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "ddos": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 108,
+        "ELF": 4
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "delfiles": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 5
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "dialer": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 15
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "disabler": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 354,
+        "Dot_Net": 3
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "dllhijack": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 15,
+        "Win64": 7
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "dllhijacker": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 2
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "downloader": {
+      "mapped_to": [
+        "downloader"
+      ],
+      "tier": "A",
+      "observed": {
+        "Win32": 3067,
+        "Win64": 110,
+        "Dot_Net": 247,
+        "APK": 155,
+        "ELF": 20,
+        "PDF": 5
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "dropper": {
+      "mapped_to": [
+        "dropper"
+      ],
+      "tier": "A",
+      "observed": {
+        "Win32": 1208,
+        "Win64": 26,
+        "Dot_Net": 367,
+        "APK": 292,
+        "ELF": 47,
+        "PDF": 3
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "email": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 15
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "encoder": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 3,
+        "Win64": 11,
+        "Dot_Net": 5
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "exploit": {
+      "mapped_to": [
+        "exploit"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 54,
+        "Win64": 24,
+        "Dot_Net": 11,
+        "APK": 5,
+        "ELF": 16,
+        "PDF": 18
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "fakapp": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {},
+      "scope": "unverified",
+      "binary_capable": true,
+      "binary_verified": false,
+      "caveat": "语义上属于 APK/移动端行为"
+    },
+    "fakealert": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 13
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "fakeantivirus": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 32
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "fakeapp": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "APK": 58,
+        "ELF": 7
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true,
+      "caveat": "语义上属于 APK/移动端行为"
+    },
+    "fakedoc": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 11,
+        "APK": 1
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "fakeinstall": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "APK": 1
+      },
+      "scope": "APK only",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "flooder": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 62
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "fraud": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 8
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "gamehack": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 100,
+        "Win64": 84,
+        "Dot_Net": 40
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "gametool": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 13,
+        "Win64": 1,
+        "Dot_Net": 23
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "hacktool": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 181,
+        "Win64": 102,
+        "Dot_Net": 126,
+        "APK": 7,
+        "ELF": 6
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "hiddenapp": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "APK": 8
+      },
+      "scope": "APK only",
+      "binary_capable": true,
+      "binary_verified": true,
+      "caveat": "语义上属于 APK/移动端行为"
+    },
+    "hideproc": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 16
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "hijacker": {
+      "mapped_to": [
+        "adware"
+      ],
+      "tier": null,
+      "observed": {},
+      "scope": "unverified",
+      "binary_capable": true,
+      "binary_verified": false
+    },
+    "hoax": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 6,
+        "Dot_Net": 1
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "hotbar": {
+      "mapped_to": [
+        "adware"
+      ],
+      "tier": null,
+      "observed": {},
+      "scope": "unverified",
+      "binary_capable": true,
+      "binary_verified": false
+    },
+    "iframe": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "APK": 7
+      },
+      "scope": "APK only",
+      "binary_capable": true,
+      "binary_verified": true,
+      "caveat": "语义上属于 APK/移动端行为"
+    },
+    "infector": {
+      "mapped_to": [
+        "virus"
+      ],
+      "tier": null,
+      "observed": {},
+      "scope": "unverified",
+      "binary_capable": true,
+      "binary_verified": false
+    },
+    "injector": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 676,
+        "Win64": 80,
+        "Dot_Net": 240
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "installer": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 6
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "ircbot": {
+      "mapped_to": [
+        "botnet"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 62,
+        "Win64": 3,
+        "ELF": 1
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "joke": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 14,
+        "Win64": 2,
+        "Dot_Net": 7,
+        "APK": 1
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "keygen": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 40
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "keylogger": {
+      "mapped_to": [
+        "keylogger"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 56,
+        "Win64": 31,
+        "Dot_Net": 13,
+        "APK": 1,
+        "ELF": 3
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "killfiles": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 12,
+        "APK": 11
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "killproc": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 3,
+        "Dot_Net": 1
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "loader": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 71,
+        "Win64": 20
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "lockscreen": {
+      "mapped_to": [
+        "ransom"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 9,
+        "Win64": 1,
+        "Dot_Net": 4,
+        "APK": 15
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "monitor": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {},
+      "scope": "unverified",
+      "binary_capable": true,
+      "binary_verified": false
+    },
+    "nettool": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 1
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "notifier": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "APK": 1
+      },
+      "scope": "APK only",
+      "binary_capable": true,
+      "binary_verified": true,
+      "caveat": "语义上属于 APK/移动端行为"
+    },
+    "packed": {
+      "mapped_to": [
+        "packed"
+      ],
+      "tier": "B",
+      "observed": {
+        "Win32": 624,
+        "Win64": 15,
+        "Dot_Net": 1
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "passwordstealer": {
+      "mapped_to": [
+        "trojan"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 413,
+        "Win64": 106,
+        "Dot_Net": 141
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "patcher": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 47,
+        "Win64": 1,
+        "Dot_Net": 2
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "phishing": {
+      "mapped_to": [
+        "phish"
+      ],
+      "tier": "A",
+      "observed": {
+        "PDF": 1412
+      },
+      "scope": "PDF only",
+      "binary_capable": true,
+      "binary_verified": true,
+      "caveat": "抽样中正样本全部为 PDF"
+    },
+    "proxy": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 562,
+        "Win64": 1,
+        "APK": 2,
+        "ELF": 2
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "psdownload": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 2,
+        "Win64": 1,
+        "Dot_Net": 3
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "pua": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 615,
+        "Win64": 14,
+        "Dot_Net": 50,
+        "APK": 375,
+        "ELF": 2
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "ransom": {
+      "mapped_to": [
+        "ransom"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 544,
+        "Win64": 49,
+        "Dot_Net": 94,
+        "APK": 84,
+        "ELF": 4
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "redirector": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 1,
+        "APK": 1
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "regrun": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 11
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "remoteshell": {
+      "mapped_to": [
+        "backdoor"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 34,
+        "Win64": 29,
+        "Dot_Net": 16,
+        "APK": 6,
+        "ELF": 2
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "riskware": {
+      "mapped_to": [
+        "risktool"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 94,
+        "Win64": 50,
+        "Dot_Net": 53,
+        "APK": 98,
+        "ELF": 11
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "rootkit": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 47,
+        "Win64": 22,
+        "Dot_Net": 7,
+        "ELF": 5
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "runner": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 91,
+        "Win64": 3,
+        "Dot_Net": 3
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "scanner": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "ELF": 2
+      },
+      "scope": "ELF only",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "selfdel": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 20,
+        "Win64": 16,
+        "Dot_Net": 1
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "selfmod": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 41
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "server": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "APK": 1,
+        "ELF": 1
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "servstart": {
+      "mapped_to": null,
+      "tier": "B",
+      "observed": {
+        "Win32": 73
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "sms": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "APK": 110
+      },
+      "scope": "APK only",
+      "binary_capable": true,
+      "binary_verified": true,
+      "caveat": "语义上属于 APK/移动端行为"
+    },
+    "smssend": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {},
+      "scope": "unverified",
+      "binary_capable": true,
+      "binary_verified": false,
+      "caveat": "语义上属于 APK/移动端行为"
+    },
+    "spam": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 1,
+        "Dot_Net": 1,
+        "PDF": 1
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "spyware": {
+      "mapped_to": [
+        "spyware"
+      ],
+      "tier": "A",
+      "observed": {
+        "Win32": 3432,
+        "Win64": 138,
+        "Dot_Net": 367,
+        "APK": 780,
+        "ELF": 23
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "sshbruteforce": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 1,
+        "Win64": 2,
+        "Dot_Net": 17
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "startpage": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 48,
+        "Win64": 1,
+        "Dot_Net": 1
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "stealer": {
+      "mapped_to": [
+        "trojan"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 467,
+        "Win64": 74,
+        "Dot_Net": 181
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "toolbar": {
+      "mapped_to": [
+        "adware"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 15
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "vbinject": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {},
+      "scope": "unverified",
+      "binary_capable": true,
+      "binary_verified": false
+    },
+    "virus": {
+      "mapped_to": [
+        "virus"
+      ],
+      "tier": "A",
+      "observed": {
+        "Win32": 6160,
+        "Win64": 571,
+        "Dot_Net": 76,
+        "ELF": 2
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "webshell": {
+      "mapped_to": [
+        "backdoor"
+      ],
+      "tier": "B",
+      "observed": {
+        "Dot_Net": 244,
+        "PDF": 1
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true,
+      "caveat": "数据集里只覆盖 .NET PE 形态；文本 PHP/JSP/ASP webshell 不覆盖"
+    },
+    "wiper": {
+      "mapped_to": null,
+      "tier": null,
+      "observed": {
+        "Win32": 9,
+        "Win64": 13,
+        "Dot_Net": 10
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "worm": {
+      "mapped_to": [
+        "worm"
+      ],
+      "tier": "A",
+      "observed": {
+        "Win32": 3804,
+        "Win64": 11,
+        "Dot_Net": 54,
+        "APK": 1
+      },
+      "scope": "multi-type",
+      "binary_capable": true,
+      "binary_verified": true
+    },
+    "gamethief": {
+      "mapped_to": [
+        "trojan"
+      ],
+      "tier": null,
+      "observed": {
+        "Win32": 4
+      },
+      "scope": "PE family",
+      "binary_capable": true,
+      "binary_verified": true
+    }
+  }
+}
