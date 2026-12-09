@@ -82,10 +82,17 @@ class RankEarlyStopping:
     logloss while hurting ranking.
     """
 
-    def __init__(self, metric_name: str, patience: int, min_iterations: int) -> None:
+    def __init__(
+        self,
+        metric_name: str,
+        patience: int,
+        min_iterations: int,
+        min_delta: float = 0.0,
+    ) -> None:
         self.metric_name = metric_name
         self.patience = patience
         self.min_iterations = max(0, min_iterations)
+        self.min_delta = max(0.0, min_delta)
         self.best_score: float | None = None
         self.best_iteration: int | None = None
         self.best_result_list = None
@@ -101,7 +108,7 @@ class RankEarlyStopping:
         iteration = env.iteration  # 0-based
         if iteration + 1 < self.min_iterations:
             return  # too early to be a candidate
-        if self.best_score is None or value > self.best_score:
+        if self.best_score is None or value > self.best_score + self.min_delta:
             self.best_score = value
             self.best_iteration = iteration
             self.best_result_list = env.evaluation_result_list
@@ -308,6 +315,13 @@ def main(argv: list[str] | None = None) -> int:
         help="with --early-stop-metric auc/average_precision, ignore checkpoints "
              "before this round (default 30; guards against 1-tree models when "
              "AUC saturates, while still allowing early peaks such as ~40)",
+    )
+    parser.add_argument(
+        "--min-delta", type=float, default=0.0005,
+        help="with --early-stop-metric auc/average_precision, only count an "
+             "improvement larger than this as a new best (default 0.0005, which "
+             "ignores AUC wobble at ~0.001; set 0 to let every tiny gain reset "
+             "the patience)",
     )
     parser.add_argument("--no-valid", action="store_true", help="do not hold out validation data")
     parser.add_argument("--log-every", type=int, default=10, help="progress every N rounds (0 disables)")
@@ -528,7 +542,9 @@ def main(argv: list[str] | None = None) -> int:
         callbacks = []
         if stop_metric != "binary_logloss" and not args.no_valid:
             callbacks.append(
-                RankEarlyStopping(stop_metric, patience, args.min_iterations)
+                RankEarlyStopping(
+                    stop_metric, patience, args.min_iterations, args.min_delta
+                )
             )
         if args.log_every > 0:
             callbacks.append(progress_callback(args.log_every, time.time()))
@@ -613,6 +629,7 @@ def main(argv: list[str] | None = None) -> int:
         "early_stop_metric": stop_metric,
         "early_stop_patience": patience,
         "min_iterations": args.min_iterations,
+        "min_delta": args.min_delta,
         "elapsed_seconds": round(elapsed, 1),
         "peak_rss_gb": round(peak_rss_gb(), 2),
         "tags": tag_stats,
