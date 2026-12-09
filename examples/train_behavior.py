@@ -54,6 +54,7 @@ from pathlib import Path
 
 import lightgbm as lgb
 import numpy as np
+from lightgbm.callback import EarlyStopException
 from sklearn.model_selection import train_test_split
 
 # Reuse the bounded-memory Dataset feeder and progress printer.
@@ -68,6 +69,50 @@ from train_lgbm_memmap import (  # noqa: E402
 import thrember  # noqa: E402
 
 TAG_LABEL_TYPES = {"behavior", "file_property", "packer", "exploit", "group"}
+
+
+class RankEarlyStopping:
+    """Stop on a ranking metric (AUC / AP) but never before ``min_iterations``.
+
+    LightGBM's built-in early stopping keeps the *first* iteration that reaches
+    the best value.  For a tag a single tree already separates (validation
+    AUC = 1.0 at round 1), that means a 1-tree model no matter how large the
+    patience is.  Searching only at/after ``min_iterations`` avoids that, and
+    stopping on a ranking metric stops before extra trees improve weighted
+    logloss while hurting ranking.
+    """
+
+    def __init__(self, metric_name: str, patience: int, min_iterations: int) -> None:
+        self.metric_name = metric_name
+        self.patience = patience
+        self.min_iterations = max(0, min_iterations)
+        self.best_score: float | None = None
+        self.best_iteration: int | None = None
+        self.best_result_list = None
+
+    def __call__(self, env: lgb.callback.CallbackEnv) -> None:
+        value = None
+        for _, name, score, _ in env.evaluation_result_list or []:
+            if name == self.metric_name:
+                value = score
+                break
+        if value is None:
+            return
+        iteration = env.iteration  # 0-based
+        if iteration + 1 < self.min_iterations:
+            return  # too early to be a candidate
+        if self.best_score is None or value > self.best_score:
+            self.best_score = value
+            self.best_iteration = iteration
+            self.best_result_list = env.evaluation_result_list
+        elif iteration - self.best_iteration >= self.patience:
+            raise EarlyStopException(
+                best_iteration=self.best_iteration,
+                best_score=self.best_result_list,
+            )
+
+    order = 30  # after metric evaluation, like LightGBM's own early stopping
+
 
 
 def load_label_map(data_dir: Path, label_type: str, override: str | None) -> tuple[dict[str, int], dict]:
@@ -249,6 +294,21 @@ def main(argv: list[str] | None = None) -> int:
         "--num-iterations", type=int, default=None,
         help="override the config's num_iterations (useful for timing probes)",
     )
+    parser.add_argument(
+        "--early-stop-metric",
+        choices=("binary_logloss", "auc", "average_precision"),
+        default="auc",
+        help="metric that picks and truncates the saved checkpoint. Default 'auc' "
+             "searches for the best ranking checkpoint at or after "
+             "--min-iterations; 'binary_logloss' uses LightGBM's built-in early "
+             "stopping (keeps the earliest best iteration, which can be 1 tree)",
+    )
+    parser.add_argument(
+        "--min-iterations", type=int, default=50,
+        help="with --early-stop-metric auc/average_precision, ignore checkpoints "
+             "before this round (default 50; guards against 1-tree models when "
+             "AUC saturates)",
+    )
     parser.add_argument("--no-valid", action="store_true", help="do not hold out validation data")
     parser.add_argument("--log-every", type=int, default=10, help="progress every N rounds (0 disables)")
     parser.add_argument("--overwrite", action="store_true", help="replace an existing model file")
@@ -324,6 +384,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.no_valid:
         for key in ("early_stopping_rounds", "early_stopping_round"):
             params.pop(key, None)
+
+    stop_metric = args.early_stop_metric
+    patience = params.get("early_stopping_rounds", params.get("early_stopping_round", 30))
+    patience = int(patience) if patience is not None else 30
+    if stop_metric != "binary_logloss":
+        # The built-in early stopping only honours the first metric and keeps the
+        # earliest best iteration.  Disable it here; RankEarlyStopping below
+        # searches the ranking metric at/after --min-iterations instead.  With
+        # --no-valid there is nothing to search, so training just runs the fixed
+        # number of rounds.
+        params.pop("early_stopping_rounds", None)
+        params.pop("early_stopping_round", None)
+        metrics = list(params.get("metric") or [])
+        if stop_metric not in metrics:
+            metrics.insert(0, stop_metric)
+        params["metric"] = metrics
 
     print(
         f"Task: {args.label_type}  tags: {len(tag_indices)}/{len(label_map)}  "
@@ -442,6 +518,10 @@ def main(argv: list[str] | None = None) -> int:
         )
 
         callbacks = []
+        if stop_metric != "binary_logloss" and not args.no_valid:
+            callbacks.append(
+                RankEarlyStopping(stop_metric, patience, args.min_iterations)
+            )
         if args.log_every > 0:
             callbacks.append(progress_callback(args.log_every, time.time()))
         booster = lgb.train(
@@ -522,6 +602,9 @@ def main(argv: list[str] | None = None) -> int:
             None if weights_rows is None else int((weights_rows == 0).sum())
         ),
         "params": params,
+        "early_stop_metric": stop_metric,
+        "early_stop_patience": patience,
+        "min_iterations": args.min_iterations,
         "elapsed_seconds": round(elapsed, 1),
         "peak_rss_gb": round(peak_rss_gb(), 2),
         "tags": tag_stats,
