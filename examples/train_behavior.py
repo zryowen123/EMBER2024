@@ -192,6 +192,11 @@ def main(argv: list[str] | None = None) -> int:
         help="optional {tag: index} JSON; defaults to vectorize_meta.json's label_map",
     )
     parser.add_argument(
+        "--tags", default=None,
+        help="comma-separated subset of tags to train; the saved model only holds "
+             "these, in the same order (use for parallel workers or single-tag probes)",
+    )
+    parser.add_argument(
         "--config-file", default="examples/lgbm_config_tag.json",
         help="LightGBM params (default: examples/lgbm_config_tag.json)",
     )
@@ -202,6 +207,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--report", type=Path, default=None,
         help="output training report JSON (default: <model>.train.json)",
+    )
+    parser.add_argument(
+        "--parts-dir", type=Path, default=None,
+        help="save every finished booster as <index>_<tag>.pkl here "
+             "(default: <model>.parts); merge with examples/merge_behavior_parts.py",
+    )
+    parser.add_argument(
+        "--resume", action="store_true",
+        help="reuse boosters already present in --parts-dir instead of retraining them",
+    )
+    parser.add_argument(
+        "--no-parts", action="store_true",
+        help="do not write per-tag booster files",
     )
     parser.add_argument(
         "--split-mode", choices=("fixed", "per-tag"), default="per-tag",
@@ -227,6 +245,10 @@ def main(argv: list[str] | None = None) -> int:
         help="rows sampled to build feature bins (default: 200000)",
     )
     parser.add_argument("--threads", type=int, default=None, help="override num_threads")
+    parser.add_argument(
+        "--num-iterations", type=int, default=None,
+        help="override the config's num_iterations (useful for timing probes)",
+    )
     parser.add_argument("--no-valid", action="store_true", help="do not hold out validation data")
     parser.add_argument("--log-every", type=int, default=10, help="progress every N rounds (0 disables)")
     parser.add_argument("--overwrite", action="store_true", help="replace an existing model file")
@@ -244,6 +266,17 @@ def main(argv: list[str] | None = None) -> int:
     tag_by_index = [None] * len(label_map)
     for tag, index in label_map.items():
         tag_by_index[index] = tag
+
+    if args.tags:
+        wanted = [t.strip() for t in args.tags.split(",") if t.strip()]
+        if not wanted:
+            raise SystemExit("--tags given but no tag names")
+        unknown = [t for t in wanted if t not in label_map]
+        if unknown:
+            raise SystemExit(f"unknown tag(s): {', '.join(unknown)}")
+        tag_indices = [label_map[t] for t in wanted]
+    else:
+        tag_indices = list(range(len(tag_by_index)))
 
     dim = thrember.PEFeatureExtractor().dim
     X, y, nrows_all = open_training_data(args.data_dir, dim)
@@ -285,13 +318,16 @@ def main(argv: list[str] | None = None) -> int:
         params["num_threads"] = args.threads
     if not args.verbose:
         params["verbosity"] = -1
+    if args.num_iterations is not None:
+        params["num_iterations"] = args.num_iterations
     num_boost_round = int(params.get("num_iterations", 100))
     if args.no_valid:
         for key in ("early_stopping_rounds", "early_stopping_round"):
             params.pop(key, None)
 
     print(
-        f"Task: {args.label_type}  tags: {len(label_map)}  features: {dim}  "
+        f"Task: {args.label_type}  tags: {len(tag_indices)}/{len(label_map)}  "
+        f"features: {dim}  "
         f"train rows: {nrows:,}" + (f" (sampled from {nrows_all:,})" if nrows != nrows_all else "")
     )
     print(f"Split: {args.split_mode}" + (" (no validation)" if args.no_valid else ""))
@@ -316,8 +352,33 @@ def main(argv: list[str] | None = None) -> int:
         valid_rows = rows[valid_pos] if valid_pos is not None else None
         train_set = valid_set = None
 
+    parts_dir = (
+        None
+        if args.no_parts
+        else (args.parts_dir or args.model_path.with_suffix(".parts"))
+    )
+    if parts_dir is not None:
+        parts_dir.mkdir(parents=True, exist_ok=True)
+
     t_start = time.time()
-    for index, tag in enumerate(tag_by_index):
+    for step, index in enumerate(tag_indices):
+        tag = tag_by_index[index]
+        part_path = (
+            None if parts_dir is None else parts_dir / f"{index:02d}_{tag}.pkl"
+        )
+        if args.resume and part_path is not None and part_path.is_file():
+            with part_path.open("rb") as f:
+                booster = pickle.load(f)
+            stats_path = part_path.with_suffix(".json")
+            if stats_path.is_file():
+                tag_stats.append(json.loads(stats_path.read_text()))
+            boosters.append(booster)
+            print(
+                f"[{step + 1:>{len(str(len(tag_indices)))}}/{len(tag_indices)}] "
+                f"{tag}  resumed  trees={booster.num_trees()}",
+                flush=True,
+            )
+            continue
         col_full = np.asarray(y[:, index])
         col = col_full[rows]
         positives = int(col.sum())
@@ -374,7 +435,7 @@ def main(argv: list[str] | None = None) -> int:
                 ]
 
         print(
-            f"[{index + 1:>{len(str(len(label_map)))}}/{len(label_map)}] "
+            f"[{step + 1:>{len(str(len(tag_indices)))}}/{len(tag_indices)}] "
             f"{tag}  positives={positives:,}/{nrows:,}"
             + (f"  ({positives / nrows:.4%})" if nrows else ""),
             flush=True,
@@ -413,6 +474,12 @@ def main(argv: list[str] | None = None) -> int:
                 "best_score": best_score,
             }
         )
+        if part_path is not None:
+            with part_path.open("wb") as f:
+                pickle.dump(booster, f, protocol=pickle.HIGHEST_PROTOCOL)
+            part_path.with_suffix(".json").write_text(
+                json.dumps(tag_stats[-1]) + "\n"
+            )
 
     elapsed = time.time() - t_start
 
@@ -422,10 +489,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Saved {len(boosters)} boosters -> {args.model_path} ({args.model_path.stat().st_size / 1e6:.1f} MB)")
 
     tag_config_path = args.tag_config or args.model_path.with_suffix(".tags.json")
+    trained_tags = [tag_by_index[index] for index in tag_indices]
     tag_config = {
         "version": 1,
-        "labels": {args.label_type: tag_by_index},
-        "tag_to_index": label_map,
+        "labels": {args.label_type: trained_tags},
+        "tag_to_index": {tag: pos for pos, tag in enumerate(trained_tags)},
         "source": {
             "data_dir": str(args.data_dir.resolve()),
             "label_type": args.label_type,
@@ -446,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
         "feature_dim": dim,
         "rows": nrows,
         "rows_available": nrows_all,
-        "num_tags": len(label_map),
+        "num_tags": len(boosters),
         "split_mode": args.split_mode,
         "seed": args.seed,
         "weights": str(args.weights) if args.weights else None,
