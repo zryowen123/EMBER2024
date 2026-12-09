@@ -1,0 +1,213 @@
+{
+  "version": 1,
+  "index_to_tag": [
+    "adware",
+    "antiav",
+    "antifw",
+    "antivm",
+    "autorun",
+    "avkill",
+    "backdoor",
+    "banker",
+    "bho",
+    "binder",
+    "blocker",
+    "bundler",
+    "bypassuac",
+    "clicker",
+    "coinminer",
+    "cracktool",
+    "crypter",
+    "cryptor",
+    "ddos",
+    "delfiles",
+    "dialer",
+    "disabler",
+    "dllhijack",
+    "dllhijacker",
+    "downloader",
+    "dropper",
+    "email",
+    "encoder",
+    "exploit",
+    "fakapp",
+    "fakealert",
+    "fakeantivirus",
+    "fakeapp",
+    "fakedoc",
+    "fakeinstall",
+    "flooder",
+    "fraud",
+    "gamehack",
+    "gametool",
+    "hacktool",
+    "hiddenapp",
+    "hideproc",
+    "hijacker",
+    "hoax",
+    "hotbar",
+    "iframe",
+    "infector",
+    "injector",
+    "installer",
+    "ircbot",
+    "joke",
+    "keygen",
+    "keylogger",
+    "killfiles",
+    "killproc",
+    "loader",
+    "lockscreen",
+    "monitor",
+    "nettool",
+    "notifier",
+    "packed",
+    "passwordstealer",
+    "patcher",
+    "phishing",
+    "proxy",
+    "psdownload",
+    "pua",
+    "ransom",
+    "redirector",
+    "regrun",
+    "remoteshell",
+    "riskware",
+    "rootkit",
+    "runner",
+    "scanner",
+    "selfdel",
+    "selfmod",
+    "server",
+    "servstart",
+    "sms",
+    "smssend",
+    "spam",
+    "spyware",
+    "sshbruteforce",
+    "startpage",
+    "stealer",
+    "toolbar",
+    "vbinject",
+    "virus",
+    "webshell",
+    "wiper",
+    "worm",
+    "gamethief"
+  ],
+  "tag_policy": {
+    "backdoor": {
+      "product": "backdoor",
+      "threshold": 0.81
+    },
+    "virus": {
+      "product": "virus",
+      "threshold": 0.82
+    },
+    "worm": {
+      "product": "worm",
+      "threshold": 0.91
+    },
+    "spyware": {
+      "product": "spyware",
+      "threshold": 0.97
+    },
+    "coinminer": {
+      "product": "coinminer",
+      "threshold": 0.96
+    },
+    "downloader": {
+      "product": "downloader",
+      "threshold": 0.93
+    },
+    "dropper": {
+      "product": "dropper",
+      "threshold": 0.97
+    },
+    "phishing": {
+      "product": "phish",
+      "threshold": 1.0
+    },
+    "webshell": {
+      "product": "backdoor",
+      "threshold": 1.0
+    },
+    "adware": {
+      "product": "adware",
+      "threshold": 0.99
+    },
+    "packed": {
+      "product": "packed",
+      "threshold": 1.0
+    }
+  },
+  "routes": {
+    "Win32": [
+      "backdoor",
+      "virus",
+      "worm",
+      "spyware",
+      "coinminer",
+      "downloader",
+      "dropper",
+      "adware",
+      "packed"
+    ],
+    "Win64": [
+      "backdoor",
+      "virus",
+      "worm",
+      "spyware",
+      "coinminer",
+      "downloader",
+      "dropper",
+      "adware",
+      "packed"
+    ],
+    "Dot_Net": [
+      "backdoor",
+      "virus",
+      "worm",
+      "spyware",
+      "coinminer",
+      "downloader",
+      "dropper",
+      "webshell",
+      "adware",
+      "packed"
+    ],
+    "APK": [
+      "backdoor",
+      "worm",
+      "spyware",
+      "coinminer",
+      "downloader",
+      "dropper",
+      "adware"
+    ],
+    "ELF": [
+      "backdoor",
+      "virus",
+      "spyware",
+      "coinminer",
+      "downloader",
+      "dropper"
+    ],
+    "PDF": [
+      "phishing"
+    ],
+    "default": [
+      "backdoor",
+      "virus",
+      "worm",
+      "spyware",
+      "coinminer",
+      "downloader",
+      "dropper",
+      "phishing",
+      "webshell",
+      "adware",
+      "packed"
+    ]
+  }
+}

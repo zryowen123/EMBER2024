@@ -146,11 +146,13 @@ def make_dataset(
     reference: lgb.Dataset | None,
     batch_size: int,
     bin_sample_count: int,
+    weights: np.ndarray | None = None,
 ) -> lgb.Dataset:
     sequence = IndexedMemmapSequence(X, rows, batch_size)
     return lgb.Dataset(
         sequence,
         label=labels,
+        weight=weights,
         reference=reference,
         categorical_feature=CATEGORICAL_FEATURES,
         params={"bin_construct_sample_cnt": bin_sample_count},
@@ -210,6 +212,11 @@ def main(argv: list[str] | None = None) -> int:
         "--max-rows", type=int, default=None,
         help="randomly subsample this many training rows (useful for experiments)",
     )
+    parser.add_argument(
+        "--weights", type=Path, default=None,
+        help="optional per-row float32 weights aligned with X_train.dat "
+             "(0 ignores the row; see examples/build_unknown_weights.py)",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--batch-size", type=int, default=4096,
@@ -259,6 +266,20 @@ def main(argv: list[str] | None = None) -> int:
         rows = np.arange(nrows_all)
     nrows = len(rows)
 
+    weights_rows: np.ndarray | None = None
+    if args.weights is not None:
+        w = np.memmap(args.weights, dtype=np.float32, mode="r")
+        if w.size != nrows_all:
+            raise SystemExit(
+                f"{args.weights} has {w.size:,} weights but X_train.dat has "
+                f"{nrows_all:,} rows"
+            )
+        weights_rows = np.asarray(w)[rows]
+        zero = int((weights_rows == 0).sum())
+        print(
+            f"Weights: {args.weights}  zero-weight rows {zero:,}/{nrows:,}"
+        )
+
     params = json.loads(Path(args.config_file).read_text())
     if args.threads is not None:
         params["num_threads"] = args.threads
@@ -305,13 +326,20 @@ def main(argv: list[str] | None = None) -> int:
             y_train = col[train_pos]
             y_valid = col[valid_pos] if valid_pos is not None else None
             if train_set is None:
+                w_train = None if weights_rows is None else weights_rows[train_pos]
+                w_valid = (
+                    None
+                    if weights_rows is None or valid_pos is None
+                    else weights_rows[valid_pos]
+                )
                 train_set = make_dataset(
-                    X, train_rows, y_train, None, args.batch_size, args.bin_sample_count
+                    X, train_rows, y_train, None, args.batch_size,
+                    args.bin_sample_count, weights=w_train,
                 )
                 if y_valid is not None:
                     valid_set = make_dataset(
                         X, valid_rows, y_valid, train_set,
-                        args.batch_size, args.bin_sample_count,
+                        args.batch_size, args.bin_sample_count, weights=w_valid,
                     )
             else:
                 train_set.set_label(y_train)
@@ -325,19 +353,23 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 train_pos, valid_pos = split_positions(col, nrows, args.seed)
             train_rows = rows[train_pos]
+            w_train = None if weights_rows is None else weights_rows[train_pos]
             train_set = make_dataset(
                 X, train_rows, col[train_pos], reference,
-                args.batch_size, args.bin_sample_count,
+                args.batch_size, args.bin_sample_count, weights=w_train,
             )
             if reference is None:
                 reference = train_set  # reuse bin mappers for later tags
             valid_sets = None
             if valid_pos is not None:
                 valid_rows = rows[valid_pos]
+                w_valid = (
+                    None if weights_rows is None else weights_rows[valid_pos]
+                )
                 valid_sets = [
                     make_dataset(
                         X, valid_rows, col[valid_pos], train_set,
-                        args.batch_size, args.bin_sample_count,
+                        args.batch_size, args.bin_sample_count, weights=w_valid,
                     )
                 ]
 
@@ -417,6 +449,10 @@ def main(argv: list[str] | None = None) -> int:
         "num_tags": len(label_map),
         "split_mode": args.split_mode,
         "seed": args.seed,
+        "weights": str(args.weights) if args.weights else None,
+        "zero_weight_rows": (
+            None if weights_rows is None else int((weights_rows == 0).sum())
+        ),
         "params": params,
         "elapsed_seconds": round(elapsed, 1),
         "peak_rss_gb": round(peak_rss_gb(), 2),

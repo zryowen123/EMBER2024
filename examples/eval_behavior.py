@@ -475,6 +475,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="FPR at which to report TPR (default: 0.01)")
     parser.add_argument("--max-rows", type=int, default=None,
                         help="randomly subsample this many test rows")
+    parser.add_argument("--row-mask", type=Path, default=None,
+                        help="optional boolean row mask (.npy or raw uint8); "
+                             "evaluate only rows where it is true")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--chunk-size", type=int, default=50_000,
                         help="prediction chunk size (default: 50000)")
@@ -560,6 +563,8 @@ def print_report(
     print(f"Model: {args.model_path} ({nboosters} boosters{evaluated})")
     print(f"Rows: {nrows:,}  threshold: {args.threshold:g}  "
           f"target FPR: {args.target_fpr:g}")
+    if args.row_mask is not None:
+        print(f"Row mask: {args.row_mask}")
     print(
         f"Evaluable tags: {summary['evaluable']} / {summary['tags']}"
         + (f" (skipped {len(summary['skipped'])})" if summary["skipped"] else "")
@@ -641,16 +646,39 @@ def main(argv: list[str] | None = None) -> int:
     if wanted is not None and not wanted:
         raise SystemExit("no tags selected")
 
+    row_mask = None
+    if args.row_mask is not None:
+        if not args.row_mask.is_file():
+            raise SystemExit(f"row mask not found: {args.row_mask}")
+        if args.row_mask.suffix == ".npy":
+            row_mask = np.load(args.row_mask)
+        else:
+            row_mask = np.fromfile(args.row_mask, dtype=np.uint8).astype(bool)
+        if row_mask.ndim != 1 or row_mask.size != nrows:
+            raise SystemExit(
+                f"{args.row_mask} has {row_mask.size:,} values but y_test.dat "
+                f"has {nrows:,} rows"
+            )
+        row_mask = row_mask.astype(bool)
+
     rows = np.arange(nrows)
+    if row_mask is not None:
+        rows = rows[row_mask]
+        print(
+            f"Row mask: keeping {rows.size:,}/{nrows:,} rows",
+            file=sys.stderr,
+        )
     if args.max_rows is not None:
         if args.max_rows <= 0:
             raise SystemExit("--max-rows must be positive")
-        if args.max_rows < nrows:
-            rows = np.sort(
-                np.random.default_rng(args.seed).choice(
-                    nrows, args.max_rows, replace=False
+        if args.max_rows < rows.size:
+            rows = rows[
+                np.sort(
+                    np.random.default_rng(args.seed).choice(
+                        rows.size, args.max_rows, replace=False
+                    )
                 )
-            )
+            ]
 
     selected = [
         index for index in range(nclasses)
@@ -691,6 +719,7 @@ def main(argv: list[str] | None = None) -> int:
             "model": str(args.model_path),
             "label_type": args.label_type,
             "rows": int(rows.size),
+            "row_mask": str(args.row_mask) if args.row_mask else None,
             "feature_dim": FEATURE_DIM,
             "summary": summary,
             "tags": results,
