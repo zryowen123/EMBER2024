@@ -388,6 +388,18 @@ def main(argv: list[str] | None = None) -> int:
     stop_metric = args.early_stop_metric
     patience = params.get("early_stopping_rounds", params.get("early_stopping_round", 30))
     patience = int(patience) if patience is not None else 30
+    # Ranking metrics are looked up by name in RankEarlyStopping, so the config
+    # keeps deciding the display order.  The built-in logloss path still needs
+    # binary_logloss first because ``first_metric_only`` reads the first metric.
+    metrics = list(params.get("metric") or [])
+    if stop_metric == "binary_logloss":
+        if "binary_logloss" in metrics:
+            metrics.remove("binary_logloss")
+        metrics.insert(0, "binary_logloss")
+        params["metric"] = metrics
+    elif stop_metric not in metrics:
+        metrics.insert(0, stop_metric)
+        params["metric"] = metrics
     if stop_metric != "binary_logloss":
         # The built-in early stopping only honours the first metric and keeps the
         # earliest best iteration.  Disable it here; RankEarlyStopping below
@@ -396,10 +408,6 @@ def main(argv: list[str] | None = None) -> int:
         # number of rounds.
         params.pop("early_stopping_rounds", None)
         params.pop("early_stopping_round", None)
-        metrics = list(params.get("metric") or [])
-        if stop_metric not in metrics:
-            metrics.insert(0, stop_metric)
-        params["metric"] = metrics
 
     print(
         f"Task: {args.label_type}  tags: {len(tag_indices)}/{len(label_map)}  "
