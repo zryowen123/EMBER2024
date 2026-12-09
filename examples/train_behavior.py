@@ -311,9 +311,9 @@ def main(argv: list[str] | None = None) -> int:
              "stopping (keeps the earliest best iteration, which can be 1 tree)",
     )
     parser.add_argument(
-        "--min-iterations", type=int, default=30,
+        "--min-iterations", type=int, default=20,
         help="with --early-stop-metric auc/average_precision, ignore checkpoints "
-             "before this round (default 30; guards against 1-tree models when "
+             "before this round (default 20; guards against 1-tree models when "
              "AUC saturates, while still allowing early peaks such as ~40)",
     )
     parser.add_argument(
