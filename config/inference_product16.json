@@ -35,10 +35,6 @@
       "product": "backdoor",
       "threshold": 0.79
     },
-    "ransom": {
-      "product": "ransom",
-      "threshold": 1.0
-    },
     "downloader": {
       "product": "downloader",
       "threshold": 0.89
@@ -58,10 +54,6 @@
     "risktool": {
       "product": "risktool",
       "threshold": 0.88
-    },
-    "packed": {
-      "product": "packed",
-      "threshold": 1.0
     },
     "botnet": {
       "product": "botnet",

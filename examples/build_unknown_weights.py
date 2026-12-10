@@ -1,21 +1,30 @@
 #!/usr/bin/env python3
 """Build per-row weights for the "unknown malicious" handling experiments.
 
-A file is *unknown* when it is malicious (raw ``label`` == 1) but carries none
-of the 39 mapped behavior tags.  Under the current C scheme it is a negative
-for every product, even though many such files are malware families that
-belong to one of the products but have no behavior annotation.
+A malicious row (raw ``label`` == 1) whose ``behavior`` list carries no mapped
+tag falls into one of two very different groups:
 
-Two schemes:
+* ``empty`` - the ``behavior`` field is empty.  Nothing was annotated, so the
+  file may well be one of the 16 products; treating it as a negative pushes
+  every product's decision boundary up.  This is the group worth excluding.
+* ``no-mapped-tag`` - it does carry behavior tags, just none of the 39 mapped
+  ones (e.g. only technique tags such as ``rootkit``/``injector``).  Its
+  behavior is known and lies outside the 16 products, so it is a legitimate
+  negative.
 
-* ``A`` - weight 0 for unknown malicious rows (exclude them from training)
-* ``B`` - weight ``--b-weight`` (default 0.2) for the same rows
+``--scope`` picks which group gets the experimental weight (default ``empty``);
+``--scope no-mapped-tag`` restores the earlier, coarser definition.
+
+Two modes:
+
+* ``A`` - weight 0 (exclude those rows from training)
+* ``B`` - down-weight them to ``--b-weight`` (default 0.2)
 
 Benign rows and malicious rows with at least one mapped tag keep weight 1.
 
 The script also writes a boolean row mask that keeps the *labeled subset*
-(benign rows plus malicious rows with a mapped tag).  Pass it to
-``eval_behavior.py --row-mask`` to report the second evaluation caliber.
+(benign rows plus malicious rows with a non-empty ``behavior`` list).  Pass it
+to ``eval_behavior.py --row-mask`` to report the second evaluation caliber.
 
 Row order must match the vectorized data.  The script re-discovers the raw
 JSONL files with the same rules as ``vectorize_fast.py`` and verifies the row
@@ -71,7 +80,14 @@ def main(argv: list[str] | None = None) -> int:
                         default=Path("config/product_label_map.json"))
     parser.add_argument("--mode", choices=("A", "B"), default="A")
     parser.add_argument("--b-weight", type=float, default=0.2,
-                        help="weight for unknown malicious rows in mode B")
+                        help="weight for the selected rows in mode B")
+    parser.add_argument(
+        "--scope", choices=("empty", "no-mapped-tag"), default="empty",
+        help="which malicious rows get the experimental weight: 'empty' = "
+             "behavior list is empty (default, the unannotated group); "
+             "'no-mapped-tag' = no mapped tag, empty or not (the earlier, "
+             "coarser definition)",
+    )
     parser.add_argument("--splits", default="train,test",
                         help="comma-separated splits to write (default: train,test)")
     parser.add_argument("--include", action="append", default=[],
@@ -128,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         weights = np.ones(rows, dtype=np.float32)
         mask = np.zeros(rows, dtype=bool)
         index = 0
-        benign = malicious = unknown = 0
+        benign = malicious = empty = aux_only = unknown = 0
         for path in by_split[split]:
             with open_text(path) as handle:
                 for line in handle:
@@ -138,19 +154,28 @@ def main(argv: list[str] | None = None) -> int:
                         break
                     row = json.loads(line)
                     label = int(row.get("label", 0))
-                    behavior = row.get("behavior") or []
-                    if not isinstance(behavior, list):
+                    behavior = row.get("behavior")
+                    if isinstance(behavior, str):
+                        behavior = [behavior] if behavior.strip() else []
+                    elif not isinstance(behavior, list):
                         behavior = []
                     typed = set(behavior)
                     has_mapped = bool(typed & mapped)
                     if label == 1:
                         malicious += 1
-                        if not has_mapped:
+                        if not typed:
+                            empty += 1
+                        elif not has_mapped:
+                            aux_only += 1
+                        # unknown = the group the experiment actually weights
+                        if not has_mapped and (
+                            args.scope == "no-mapped-tag" or not typed
+                        ):
                             unknown += 1
                             weights[index] = 0.0 if args.mode == "A" else args.b_weight
                     else:
                         benign += 1
-                    mask[index] = (label == 0) or has_mapped
+                    mask[index] = (label == 0) or bool(typed)
                     index += 1
                     if index % 200_000 == 0:
                         print(f"  {split}: {index:,}/{rows:,}", file=sys.stderr, flush=True)
@@ -172,7 +197,10 @@ def main(argv: list[str] | None = None) -> int:
             "rows": rows,
             "benign": benign,
             "malicious": malicious,
-            "unknown_malicious": unknown,
+            "malicious_behavior_empty": empty,
+            "malicious_no_mapped_tag": empty + aux_only,
+            "malicious_aux_only": aux_only,
+            "weighted_rows": unknown,
             "zero_weight_rows": int((weights == 0).sum()),
             "labeled_subset_rows": int(mask.sum()),
             "weights": str(weights_path),
@@ -180,7 +208,8 @@ def main(argv: list[str] | None = None) -> int:
         }
         print(
             f"{split}: rows {rows:,}  benign {benign:,}  malicious {malicious:,}  "
-            f"unknown {unknown:,}  zero-weight {int((weights == 0).sum()):,}  "
+            f"(empty {empty:,}  aux-only {aux_only:,})  weighted {unknown:,}  "
+            f"zero-weight {int((weights == 0).sum()):,}  "
             f"labeled subset {int(mask.sum()):,}",
             file=sys.stderr,
         )
@@ -190,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(
             {
                 "mode": args.mode,
+                "scope": args.scope,
                 "b_weight": args.b_weight,
                 "raw_dir": str(args.raw_dir.resolve()),
                 "vec_dir": str(args.vec_dir.resolve()),
