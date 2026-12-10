@@ -39,6 +39,15 @@ PREP = _load_prepare()
 ROW_RE = PREP.ROW_RE
 
 
+def effective_classes(counts: np.ndarray) -> float:
+    """2 ** predicted entropy; include only classes with at least one count."""
+    counts = counts[counts > 0].astype(np.float64)
+    if counts.size == 0:
+        return 0.0
+    p = counts / counts.sum()
+    return float(2.0 ** (-(p * np.log2(p)).sum()))
+
+
 def scan_test_file(path):
     """返回 [(label, family), ...]；正则未命中记 label=-1。"""
     out = []
@@ -199,6 +208,15 @@ def main():
     rec = np.divide(tp, support, out=np.zeros(C), where=support > 0)
     evaluated = int(conf.sum())
 
+    fam_mask = np.arange(C) != unknown_index
+    eff_all = effective_classes(pred_count)
+    eff_family_pred = effective_classes(pred_count[fam_mask])
+    eff_family_truth = effective_classes(support[fam_mask])
+    fam_pred_total = int(pred_count[fam_mask].sum())
+    max_family_share = (
+        float(pred_count[fam_mask].max() / fam_pred_total) if fam_pred_total else 0.0
+    )
+
     fam_classes = [c for c in range(C) if c != unknown_index and support[c] >= args.min_support]
     pc = np.array([prec[c] for c in fam_classes]) if fam_classes else np.array([])
     rc = np.array([rec[c] for c in fam_classes]) if fam_classes else np.array([])
@@ -217,6 +235,11 @@ def main():
           f"误杀率 {false_rate:.1%}（目标 <=10%）/ "
           f"预测 unknown 占比 {unk_pred_share:.1%}")
     print(f"整体准确率（家族+unknown）：{tp.sum() / evaluated:.1%}")
+    print(
+        f"有效类数：整体 {eff_all:.1f}（含 unknown）/ "
+        f"家族预测 {eff_family_pred:.1f} / 家族真实 {eff_family_truth:.1f}；"
+        f"家族预测最大单类占比 {max_family_share:.1%}"
+    )
     if fam_classes:
         print(f"per-class（support>={args.min_support} 的 {len(fam_classes)} 个类）："
               f"prec 中位 {np.median(pc):.3f} / rec 中位 {np.median(rc):.3f} / "
@@ -261,6 +284,10 @@ def main():
         "false_unknown_rate": false_rate,
         "unknown_pred_share": unk_pred_share,
         "overall_accuracy": float(tp.sum() / evaluated),
+        "effective_classes": eff_all,
+        "effective_family_classes": eff_family_pred,
+        "effective_truth_family_classes": eff_family_truth,
+        "max_family_class_share": max_family_share,
         "family_classes_evaluated": len(fam_classes),
         "min_support": args.min_support,
         "per_class": per_class,
