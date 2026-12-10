@@ -326,6 +326,94 @@ def predict_scores(
     return scores
 
 
+def sweep_tag(
+    col: np.ndarray, scores: np.ndarray, thresholds: list[float]
+) -> list[dict]:
+    """TP/FP/FN for one tag at every threshold in ``thresholds``."""
+    positives = int(np.count_nonzero(col == 1))
+    negatives = int(col.size - positives)
+    out = []
+    for threshold in thresholds:
+        predicted = scores >= threshold
+        tp = int(np.count_nonzero(predicted & (col == 1)))
+        fp = int(np.count_nonzero(predicted & (col == 0)))
+        out.append(
+            {
+                "threshold": float(threshold),
+                "tp": tp,
+                "fp": fp,
+                "fn": positives - tp,
+                "positives": positives,
+                "negatives": negatives,
+            }
+        )
+    return out
+
+
+def summarise_sweep(
+    per_tag: list[list[dict]],
+    thresholds: list[float],
+    value_key: str = "threshold",
+) -> list[dict]:
+    """Aggregate the per-tag sweep: micro counts/rates and macro recall/FPR."""
+    rows = []
+    for j, threshold in enumerate(thresholds):
+        tp = sum(tag[j]["tp"] for tag in per_tag)
+        fp = sum(tag[j]["fp"] for tag in per_tag)
+        fn = sum(tag[j]["fn"] for tag in per_tag)
+        precision = tp / (tp + fp) if tp + fp else 0.0
+        recall = tp / (tp + fn) if tp + fn else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        recalls = [
+            tag[j]["tp"] / tag[j]["positives"]
+            for tag in per_tag
+            if tag[j]["positives"] > 0
+        ]
+        fprs = [
+            tag[j]["fp"] / tag[j]["negatives"]
+            for tag in per_tag
+            if tag[j]["negatives"] > 0
+        ]
+        rows.append(
+            {
+                value_key: float(threshold),
+                "tp": int(tp),
+                "fp": int(fp),
+                "fn": int(fn),
+                "precision": float(precision),
+                "recall": float(recall),
+                "f1": float(f1),
+                "macro_recall": float(np.mean(recalls)) if recalls else None,
+                "macro_fpr": float(np.mean(fprs)) if fprs else None,
+            }
+        )
+    return rows
+
+
+def print_sweep(
+    rows: list[dict],
+    value_key: str = "threshold",
+    title: str = "阈值扫描（漏报=FN，误报=FP；micro 为 16 列合计，macro 为各列平均）：",
+) -> None:
+    print()
+    print(title)
+    header = "阈值" if value_key == "threshold" else "偏移"
+    print(
+        f"{header:>6} {'TP':>10} {'FP':>12} {'FN':>9} "
+        f"{'精确率':>8} {'召回率':>8} {'F1':>8} {'宏召回':>8} {'宏误报率':>9}"
+    )
+    for r in rows:
+        macro_recall = "-" if r["macro_recall"] is None else f"{r['macro_recall']:.4f}"
+        macro_fpr = "-" if r["macro_fpr"] is None else f"{r['macro_fpr']:.4f}"
+        value = r[value_key]
+        value_str = f"{value:+7.3f}" if value_key == "offset" else f"{value:6.3f}"
+        print(
+            f"{value_str} {r['tp']:10,} {r['fp']:12,} {r['fn']:9,} "
+            f"{r['precision']:8.4f} {r['recall']:8.4f} {r['f1']:8.4f} "
+            f"{macro_recall:>8} {macro_fpr:>9}"
+        )
+
+
 def evaluate_tag(
     col: np.ndarray,
     scores: np.ndarray,
@@ -492,6 +580,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--json-out", type=Path, default=None,
                         help="write all metrics as JSON")
+    parser.add_argument(
+        "--sweep", default=None,
+        help="comma-separated thresholds to report TP/FP/FN at, "
+             "e.g. 0.5,0.7,0.8,0.9,0.95,0.99,1.0",
+    )
+    parser.add_argument(
+        "--policy", type=Path, default=None,
+        help="inference config with tag_policy; use each class's configured "
+             "threshold instead of one global threshold",
+    )
+    parser.add_argument(
+        "--policy-offsets", default="0",
+        help="comma-separated offsets added to every policy threshold, "
+             "e.g. -0.1,-0.05,0,0.05,0.1 (only with --policy)",
+    )
     return parser
 
 
@@ -618,6 +721,22 @@ def print_report(
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    sweep_thresholds = None
+    if args.sweep:
+        try:
+            sweep_thresholds = [
+                float(x) for x in args.sweep.split(",") if x.strip()
+            ]
+        except ValueError:
+            raise SystemExit("--sweep must be comma-separated numbers")
+    policy_offsets = None
+    if args.policy is not None:
+        try:
+            policy_offsets = [
+                float(x) for x in args.policy_offsets.split(",") if x.strip()
+            ]
+        except ValueError:
+            raise SystemExit("--policy-offsets must be comma-separated numbers")
 
     if not 0 <= args.threshold <= 1:
         raise SystemExit("--threshold must be in [0, 1]")
@@ -684,6 +803,26 @@ def main(argv: list[str] | None = None) -> int:
         index for index in range(nclasses)
         if wanted is None or index in wanted
     ]
+
+    policy_thresholds = None
+    if args.policy is not None:
+        if not args.policy.is_file():
+            raise SystemExit(f"policy not found: {args.policy}")
+        try:
+            policy_cfg = json.loads(args.policy.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SystemExit(f"cannot read policy {args.policy}: {exc}")
+        policy = policy_cfg.get("tag_policy") or {}
+        if not isinstance(policy, dict) or not policy:
+            raise SystemExit(f"{args.policy} has no tag_policy")
+        policy_thresholds = {}
+        for index in selected:
+            entry = policy.get(tag_by_index[index])
+            if isinstance(entry, dict) and "threshold" in entry:
+                policy_thresholds[index] = float(entry["threshold"])
+            else:
+                policy_thresholds[index] = float(args.threshold)
+
     chunks_per_tag = max(1, math.ceil(rows.size / args.chunk_size))
     progress = ProgressBar(
         len(selected) * chunks_per_tag,
@@ -692,6 +831,8 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     results: list[dict] = []
+    tag_sweeps: list[list[dict]] = []
+    policy_sweeps: list[list[dict]] = []
     try:
         for index in selected:
             col = np.asarray(y[rows, index])
@@ -707,11 +848,43 @@ def main(argv: list[str] | None = None) -> int:
             result = evaluate_tag(col, scores, args.threshold, args.target_fpr)
             result.update(index=index, tag=tag_by_index[index])
             results.append(result)
+            if sweep_thresholds:
+                tag_sweeps.append(sweep_tag(col, scores, sweep_thresholds))
+            if policy_thresholds is not None and policy_offsets is not None:
+                base = policy_thresholds[index]
+                policy_sweeps.append(
+                    [
+                        sweep_tag(
+                            col,
+                            scores,
+                            [min(1.0, max(0.0, base + offset))],
+                        )[0]
+                        for offset in policy_offsets
+                    ]
+                )
     finally:
         progress.close()
 
     summary = summarise(results, args.threshold, args.target_fpr)
     print_report(args, rows.size, len(boosters), results, summary)
+    sweep_rows = None
+    if sweep_thresholds:
+        sweep_rows = summarise_sweep(tag_sweeps, sweep_thresholds)
+        print_sweep(sweep_rows)
+    policy_rows = None
+    if (
+        policy_thresholds is not None
+        and policy_offsets is not None
+        and policy_sweeps
+    ):
+        policy_rows = summarise_sweep(
+            policy_sweeps, policy_offsets, value_key="offset"
+        )
+        print_sweep(
+            policy_rows,
+            value_key="offset",
+            title="按配置阈值评估（每个产品用自己的阈值，偏移为相对值）：",
+        )
 
     if args.json_out is not None:
         payload = {
@@ -723,6 +896,15 @@ def main(argv: list[str] | None = None) -> int:
             "feature_dim": FEATURE_DIM,
             "summary": summary,
             "tags": results,
+            "sweep": sweep_rows,
+            "sweep_by_tag": tag_sweeps if sweep_thresholds else None,
+            "policy": str(args.policy) if args.policy else None,
+            "policy_thresholds": (
+                {tag_by_index[i]: policy_thresholds[i] for i in selected}
+                if policy_thresholds is not None
+                else None
+            ),
+            "policy_sweep": policy_rows,
         }
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(payload, indent=2) + "\n",

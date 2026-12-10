@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "index_to_tag": [
+    "virus",
+    "trojan",
+    "worm",
+    "backdoor",
+    "ransom",
+    "downloader",
+    "dropper",
+    "adware",
+    "exploit",
+    "phish",
+    "risktool",
+    "packed",
+    "botnet",
+    "spyware",
+    "coinminer",
+    "keylogger"
+  ],
+  "tag_policy": {
+    "virus": {
+      "product": "virus",
+      "threshold": 0.82
+    },
+    "trojan": {
+      "product": "trojan",
+      "threshold": 0.94
+    },
+    "worm": {
+      "product": "worm",
+      "threshold": 0.88
+    },
+    "backdoor": {
+      "product": "backdoor",
+      "threshold": 0.79
+    },
+    "ransom": {
+      "product": "ransom",
+      "threshold": 1.0
+    },
+    "downloader": {
+      "product": "downloader",
+      "threshold": 0.94
+    },
+    "dropper": {
+      "product": "dropper",
+      "threshold": 0.97
+    },
+    "adware": {
+      "product": "adware",
+      "threshold": 0.97
+    },
+    "exploit": {
+      "product": "exploit",
+      "threshold": 1.0
+    },
+    "phish": {
+      "product": "phish",
+      "threshold": 0.99
+    },
+    "risktool": {
+      "product": "risktool",
+      "threshold": 0.93
+    },
+    "packed": {
+      "product": "packed",
+      "threshold": 1.0
+    },
+    "botnet": {
+      "product": "botnet",
+      "threshold": 1.0
+    },
+    "spyware": {
+      "product": "spyware",
+      "threshold": 0.97
+    },
+    "coinminer": {
+      "product": "coinminer",
+      "threshold": 0.95
+    },
+    "keylogger": {
+      "product": "keylogger",
+      "threshold": 1.0
+    }
+  },
+  "routes": {
+    "Win32": [
+      "virus",
+      "trojan",
+      "worm",
+      "backdoor",
+      "ransom",
+      "downloader",
+      "dropper",
+      "adware",
+      "risktool",
+      "packed",
+      "botnet",
+      "spyware",
+      "coinminer",
+      "keylogger"
+    ],
+    "Win64": [
+      "virus",
+      "trojan",
+      "worm",
+      "backdoor",
+      "ransom",
+      "downloader",
+      "dropper",
+      "adware",
+      "risktool",
+      "packed",
+      "botnet",
+      "spyware",
+      "coinminer",
+      "keylogger"
+    ],
+    "Dot_Net": [
+      "virus",
+      "trojan",
+      "worm",
+      "backdoor",
+      "ransom",
+      "downloader",
+      "dropper",
+      "adware",
+      "risktool",
+      "packed",
+      "botnet",
+      "spyware",
+      "coinminer",
+      "keylogger"
+    ],
+    "APK": [
+      "backdoor",
+      "trojan",
+      "worm",
+      "adware",
+      "spyware",
+      "coinminer",
+      "downloader",
+      "dropper",
+      "risktool",
+      "ransom",
+      "botnet",
+      "keylogger"
+    ],
+    "ELF": [
+      "backdoor",
+      "virus",
+      "trojan",
+      "spyware",
+      "coinminer",
+      "downloader",
+      "dropper",
+      "botnet"
+    ],
+    "PDF": [
+      "phish"
+    ],
+    "default": [
+      "virus",
+      "trojan",
+      "worm",
+      "backdoor",
+      "ransom",
+      "downloader",
+      "dropper",
+      "adware",
+      "exploit",
+      "phish",
+      "risktool",
+      "packed",
+      "botnet",
+      "spyware",
+      "coinminer",
+      "keylogger"
+    ]
+  }
+}
