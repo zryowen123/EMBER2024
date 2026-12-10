@@ -823,13 +823,28 @@ def main(argv: list[str] | None = None) -> int:
         policy = policy_cfg.get("tag_policy") or {}
         if not isinstance(policy, dict) or not policy:
             raise SystemExit(f"{args.policy} has no tag_policy")
+        excluded = [
+            tag_by_index[index] for index in selected
+            if tag_by_index[index] not in policy
+        ]
+        if excluded:
+            print(
+                f"Policy excludes: {', '.join(excluded)}",
+                file=sys.stderr,
+            )
+        selected = [
+            index for index in selected if tag_by_index[index] in policy
+        ]
+        if not selected:
+            raise SystemExit("policy covers none of the selected tags")
         policy_thresholds = {}
         for index in selected:
-            entry = policy.get(tag_by_index[index])
-            if isinstance(entry, dict) and "threshold" in entry:
-                policy_thresholds[index] = float(entry["threshold"])
-            else:
-                policy_thresholds[index] = float(args.threshold)
+            entry = policy[tag_by_index[index]]
+            policy_thresholds[index] = (
+                float(entry["threshold"])
+                if isinstance(entry, dict) and "threshold" in entry
+                else float(args.threshold)
+            )
 
     chunks_per_tag = max(1, math.ceil(rows.size / args.chunk_size))
     progress = ProgressBar(
