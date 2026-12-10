@@ -414,6 +414,30 @@ def print_sweep(
         )
 
 
+def print_policy_by_tag(policy_by_tag: list[dict], offsets: list[float]) -> None:
+    print()
+    print("按产品 × 偏移（检出=TP，误报=FP，漏报=FN）：")
+    for entry in policy_by_tag:
+        print()
+        print(f"{entry['tag']}:")
+        print(
+            f"{'偏移':>7} {'TP':>8} {'FP':>10} {'FN':>8} "
+            f"{'精确率':>8} {'召回率':>8} {'F1':>8}"
+        )
+        for offset, row in zip(offsets, entry["sweeps"]):
+            tp, fp, fn = row["tp"], row["fp"], row["fn"]
+            precision = tp / (tp + fp) if tp + fp else 0.0
+            recall = tp / (tp + fn) if tp + fn else 0.0
+            f1 = (
+                2 * precision * recall / (precision + recall)
+                if precision + recall else 0.0
+            )
+            print(
+                f"{offset:+7.3f} {tp:8,} {fp:10,} {fn:8,} "
+                f"{precision:8.4f} {recall:8.4f} {f1:8.4f}"
+            )
+
+
 def evaluate_tag(
     col: np.ndarray,
     scores: np.ndarray,
@@ -602,6 +626,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--policy-offsets", default="0",
         help="comma-separated offsets added to every policy threshold, "
              "e.g. -0.1,-0.05,0,0.05,0.1 (only with --policy)",
+    )
+    parser.add_argument(
+        "--policy-by-tag", action="store_true",
+        help="with --policy, also print TP/FP/FN for every product at every offset",
     )
     return parser
 
@@ -909,6 +937,19 @@ def main(argv: list[str] | None = None) -> int:
             title="按配置阈值评估（每个产品用自己的阈值，偏移为相对值）：",
         )
 
+    policy_by_tag = None
+    if (
+        policy_thresholds is not None
+        and policy_offsets is not None
+        and policy_sweeps
+    ):
+        policy_by_tag = [
+            {"tag": tag_by_index[index], "index": index, "sweeps": sweeps}
+            for index, sweeps in zip(selected, policy_sweeps)
+        ]
+        if args.policy_by_tag:
+            print_policy_by_tag(policy_by_tag, policy_offsets)
+
     if args.json_out is not None:
         payload = {
             "data_dir": str(args.data_dir),
@@ -928,6 +969,7 @@ def main(argv: list[str] | None = None) -> int:
                 else None
             ),
             "policy_sweep": policy_rows,
+            "policy_sweep_by_tag": policy_by_tag,
         }
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(payload, indent=2) + "\n",
