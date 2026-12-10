@@ -25,7 +25,7 @@
     },
     "trojan": {
       "product": "trojan",
-      "threshold": 0.94
+      "threshold": 0.89
     },
     "worm": {
       "product": "worm",
@@ -41,7 +41,7 @@
     },
     "downloader": {
       "product": "downloader",
-      "threshold": 0.94
+      "threshold": 0.89
     },
     "dropper": {
       "product": "dropper",
@@ -53,11 +53,11 @@
     },
     "phish": {
       "product": "phish",
-      "threshold": 0.99
+      "threshold": 0.94
     },
     "risktool": {
       "product": "risktool",
-      "threshold": 0.93
+      "threshold": 0.88
     },
     "packed": {
       "product": "packed",
@@ -65,7 +65,7 @@
     },
     "botnet": {
       "product": "botnet",
-      "threshold": 1.0
+      "threshold": 0.95
     },
     "spyware": {
       "product": "spyware",
@@ -73,7 +73,7 @@
     },
     "coinminer": {
       "product": "coinminer",
-      "threshold": 0.95
+      "threshold": 0.90
     }
   },
   "routes": {
