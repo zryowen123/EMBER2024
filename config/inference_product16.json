@@ -51,10 +51,6 @@
       "product": "adware",
       "threshold": 0.97
     },
-    "exploit": {
-      "product": "exploit",
-      "threshold": 1.0
-    },
     "phish": {
       "product": "phish",
       "threshold": 0.99
@@ -78,10 +74,6 @@
     "coinminer": {
       "product": "coinminer",
       "threshold": 0.95
-    },
-    "keylogger": {
-      "product": "keylogger",
-      "threshold": 1.0
     }
   },
   "routes": {

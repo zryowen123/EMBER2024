@@ -438,6 +438,7 @@ def evaluate_tag(
         "fp": None,
         "fn": None,
         "tpr_at_target_fpr": None,
+        "tpr_at_target_fpr_threshold": None,
         "achieved_fpr": None,
     }
     if positives == 0 or negatives == 0:
@@ -485,10 +486,17 @@ def evaluate_tag(
     # Keep every operating point: with drop_intermediate=True, a perfectly
     # separated tag collapses to (0, 0) and (1, 1) and the nearest point to a
     # small target FPR would be (0, 0), reporting TPR=0.
-    fpr, tpr, _ = roc_curve(col, scores, drop_intermediate=False)
-    nearest = int(np.argmin(np.abs(fpr - target_fpr)))
+    fpr, tpr, roc_thresholds = roc_curve(col, scores, drop_intermediate=False)
+    # Highest TPR whose FPR stays within the target budget; fall back to the
+    # nearest point when even the first operating point exceeds the budget.
+    within = np.flatnonzero(fpr <= target_fpr)
+    if within.size:
+        nearest = int(within[np.argmax(tpr[within])])
+    else:
+        nearest = int(np.argmin(np.abs(fpr - target_fpr)))
     result["tpr_at_target_fpr"] = float(tpr[nearest])
     result["achieved_fpr"] = float(fpr[nearest])
+    result["tpr_at_target_fpr_threshold"] = float(roc_thresholds[nearest])
     return result
 
 
