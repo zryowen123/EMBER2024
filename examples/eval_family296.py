@@ -12,6 +12,12 @@ y_test.dat 做逐行对齐校验，防止文件顺序/版本不一致导致静�
 用法：
     python examples/eval_family296.py data/vec_family300 model/Family296.model \
         --data data --threads 8
+
+可选：
+    --sweep [t ...]          扫描 P(unknown) 阈值，打印误杀率/召回/top-1 权衡表
+    --unknown-threshold T    固定阈值：P(unknown) >= T 才弃权，否则在 295 类里取 argmax
+注意：阈值应在时间留出集（或 --valid-mode time 的验证集）上选，
+test 上的扫描只用于诊断。
 """
 
 import argparse
@@ -75,6 +81,11 @@ def main():
     ap.add_argument("--min-support", type=int, default=20,
                     help="per-class 指标只统计 support >= 该值的类")
     ap.add_argument("--out", default=None, help="默认 <model>.test.json")
+    ap.add_argument("--unknown-threshold", type=float, default=None,
+                    help="P(unknown) 达到该值才弃权；默认 argmax（保持原行为）")
+    ap.add_argument("--sweep", type=float, nargs="*", default=None,
+                    help="扫描阈值并打印权衡表；不带值用 0.05..0.95，"
+                         "也可写 --sweep 0.1 0.2 0.3")
     args = ap.parse_args()
 
     cmap = json.load(open(args.class_map))
@@ -86,6 +97,16 @@ def main():
     )
     if unknown_index != PREP.UNKNOWN_INDEX:
         raise SystemExit(f"class map 的 unknown 索引 {unknown_index} != {PREP.UNKNOWN_INDEX}")
+    if args.unknown_threshold is not None and not 0.0 <= args.unknown_threshold <= 1.0:
+        raise SystemExit("--unknown-threshold 需在 [0, 1] 区间")
+    fam_cols = np.array(
+        [c for c in range(n_classes) if c != unknown_index], dtype=np.int64
+    )
+    thresholds = None
+    if args.sweep is not None:
+        thresholds = sorted(
+            args.sweep or [round(float(x), 2) for x in np.arange(0.05, 1.0, 0.05)]
+        )
 
     meta = json.load(open(os.path.join(args.vec_dir, "vectorize_meta.json")))
     label_map = meta.get("label_map") or {}
@@ -176,6 +197,11 @@ def main():
     conf = np.zeros((C, C), dtype=np.int64)
     family_total = family_top1 = family_top5 = 0
     unk_total = unk_hit = false_unk = 0
+    sweep_acc = (
+        {t: {"fam_correct": 0, "false_unk": 0, "unk_hit": 0, "pred_unk": 0, "correct": 0}
+         for t in thresholds}
+        if thresholds else {}
+    )
     t0 = time.time()
     bs = max(1, args.batch_size)
     for start in range(0, len(eval_idx), bs):
@@ -183,18 +209,42 @@ def main():
         proba = booster.predict(np.asarray(X[idx]), num_threads=args.threads)
         if proba.ndim != 2 or proba.shape[1] != C:
             raise SystemExit(f"模型输出 {proba.shape}，与类数 {C} 不符")
-        pred = proba.argmax(1).astype(np.int64)
         yt = y_eval[idx].astype(np.int64)
+        need_fam = args.unknown_threshold is not None or thresholds is not None
+        if need_fam:
+            fam_proba = proba[:, fam_cols]
+            fam_arg = fam_cols[np.argmax(fam_proba, axis=1)]
+        if args.unknown_threshold is not None:
+            pred = np.where(
+                proba[:, unknown_index] >= args.unknown_threshold,
+                unknown_index, fam_arg,
+            ).astype(np.int64)
+        else:
+            pred = proba.argmax(1).astype(np.int64)
         conf += np.bincount(yt * C + pred, minlength=C * C).reshape(C, C)
         famm = yt != unknown_index
         family_total += int(famm.sum())
         family_top1 += int((pred[famm] == yt[famm]).sum())
-        top5 = np.argpartition(proba, -5, axis=1)[:, -5:]
+        if args.unknown_threshold is not None:
+            # 阈值模式下 top-5 只在 295 个家族里算（弃权单独处理）
+            top5 = fam_cols[np.argpartition(fam_proba, -5, axis=1)[:, -5:]]
+        else:
+            top5 = np.argpartition(proba, -5, axis=1)[:, -5:]
         family_top5 += int((top5[famm] == yt[famm, None]).any(1).sum())
         unkm = yt == unknown_index
         unk_total += int(unkm.sum())
         unk_hit += int((pred[unkm] == unknown_index).sum())
         false_unk += int((pred[famm] == unknown_index).sum())
+        if thresholds:
+            p_unk = proba[:, unknown_index]
+            for t in thresholds:
+                pt = np.where(p_unk >= t, unknown_index, fam_arg)
+                a = sweep_acc[t]
+                a["fam_correct"] += int((pt[famm] == yt[famm]).sum())
+                a["false_unk"] += int((pt[famm] == unknown_index).sum())
+                a["unk_hit"] += int((pt[unkm] == unknown_index).sum())
+                a["pred_unk"] += int((pt == unknown_index).sum())
+                a["correct"] += int((pt == yt).sum())
         done = min(start + bs, len(eval_idx))
         elapsed = max(time.time() - t0, 1e-9)
         eta = (len(eval_idx) - done) / (done / elapsed)
@@ -227,9 +277,16 @@ def main():
     unk_precision = float(prec[unknown_index])
     false_rate = false_unk / family_total if family_total else None
     unk_pred_share = float(pred_count[unknown_index] / evaluated)
+    committed = family_total - false_unk
+    cond_top1 = family_top1 / committed if committed else None
 
+    mode = (f"unknown 阈值 t={args.unknown_threshold:.2f}，否则家族 argmax"
+            if args.unknown_threshold is not None else "argmax")
     print()
+    print(f"判定方式：{mode}")
     print(f"家族行：top-1 {top1:.1%}（目标 >=55%）/ top-5 {top5:.1%}")
+    if cond_top1 is not None:
+        print(f"非弃权家族准确率：{cond_top1:.1%}（报家族的 {committed:,} 行中）")
     print(f"open-set：unknown 召回 {unk_recall:.1%}（辅助指标）/ "
           f"unknown 精确率 {unk_precision:.1%} / "
           f"误杀率 {false_rate:.1%}（目标 <=10%）/ "
@@ -245,6 +302,35 @@ def main():
               f"prec 中位 {np.median(pc):.3f} / rec 中位 {np.median(rc):.3f} / "
               f"macro prec {pc.mean():.3f} / macro rec {rc.mean():.3f} / "
               f"prec>=0.6 占 {(pc >= 0.6).mean():.1%}")
+
+    sweep_rows = []
+    if thresholds:
+        print()
+        print("阈值扫描（P(unknown) >= t 才弃权；否则在 295 类里取 argmax）")
+        print("   t   unknown占比  unknown精确  unknown召回   误杀率  非弃权准确率  家族top1  整体准确率")
+        for t in thresholds:
+            a = sweep_acc[t]
+            pu = a["pred_unk"]
+            share = pu / evaluated
+            up = a["unk_hit"] / pu if pu else 0.0
+            ur = a["unk_hit"] / unk_total if unk_total else 0.0
+            fr = a["false_unk"] / family_total if family_total else 0.0
+            cm = family_total - a["false_unk"]
+            cond = a["fam_correct"] / cm if cm else 0.0
+            t1 = a["fam_correct"] / family_total if family_total else 0.0
+            overall = a["correct"] / evaluated
+            sweep_rows.append({
+                "threshold": float(t),
+                "unknown_pred_share": float(share),
+                "unknown_precision": float(up),
+                "unknown_recall": float(ur),
+                "false_unknown_rate": float(fr),
+                "family_top1_committed": float(cond),
+                "family_top1": float(t1),
+                "overall_accuracy": float(overall),
+            })
+            print(f"  {t:.2f}  {share:10.1%}  {up:10.1%}  {ur:10.1%}  {fr:8.1%}  "
+                  f"{cond:11.1%}  {t1:8.1%}  {overall:9.1%}")
 
     wrong = conf.copy()
     np.fill_diagonal(wrong, 0)
@@ -279,6 +365,8 @@ def main():
         "evaluated": evaluated,
         "family_top1": top1,
         "family_top5": top5,
+        "family_top1_committed": cond_top1,
+        "unknown_threshold": args.unknown_threshold,
         "unknown_recall": unk_recall,
         "unknown_precision": unk_precision,
         "false_unknown_rate": false_rate,
@@ -292,6 +380,7 @@ def main():
         "min_support": args.min_support,
         "per_class": per_class,
         "top_confusions": confusions,
+        "threshold_sweep": sweep_rows,
     }
     out = args.out or os.path.splitext(args.model_path)[0] + ".test.json"
     json.dump(report, open(out, "w"), indent=1, ensure_ascii=False)
