@@ -8,8 +8,11 @@ Two threshold rules are supported:
   ``--target-fpr`` budget.  This is the "control false alarms first" rule.
 * ``best_f1``: the threshold that maximises F1 (the older rule).
 
-The output keeps the template's ``index_to_tag`` and ``routes``; only the
-per-product thresholds in ``tag_policy`` are replaced.
+The template supplies only the shape: ``index_to_tag``, ``routes`` and, if
+present, per-tag fields such as ``product``.  Which tags end up in the policy
+comes from the evaluation, not from the template: every tag the eval scored is
+included unless ``--tags`` narrows the list.  Thresholds are always taken from
+the evaluation.
 
 Example:
     python examples/eval_behavior.py $VEC model/C.model --tags-json ... \
@@ -38,6 +41,9 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--source", choices=("target_fpr", "best_f1"),
                         default="target_fpr")
+    parser.add_argument("--tags", default=None,
+                        help="comma-separated tags to put in the policy "
+                             "(default: every tag the eval scored)")
     parser.add_argument("--decimals", type=int, default=4)
     args = parser.parse_args()
 
@@ -58,14 +64,34 @@ def main() -> int:
             f"{args.eval} has no {key}; rerun eval_behavior.py with this build"
         )
 
+    wanted = None
+    if args.tags:
+        wanted = [t.strip() for t in args.tags.split(",") if t.strip()]
+        missing = [t for t in wanted if t not in found]
+        if missing:
+            raise SystemExit(
+                f"no {key} for tag(s): {', '.join(missing)}; "
+                f"evaluated tags are: {', '.join(sorted(found))}"
+            )
+
+    template_policy = template.get("tag_policy", {})
     policy = {}
-    for tag, entry in template.get("tag_policy", {}).items():
-        policy[tag] = {
-            "product": entry.get("product", tag),
-            "threshold": found.get(tag, entry.get("threshold", 0.5)),
-        }
+    for tag in template.get("index_to_tag", []):
+        if tag not in found or (wanted is not None and tag not in wanted):
+            continue
+        entry = dict(template_policy.get(tag) or {})
+        entry.setdefault("product", tag)
+        entry["threshold"] = found[tag]
+        policy[tag] = entry
+    if wanted is not None:
+        for tag in wanted:
+            if tag not in policy:
+                raise SystemExit(
+                    f"{tag}: not in the template's index_to_tag, so it has no "
+                    "model output to gate on"
+                )
     if not policy:
-        raise SystemExit(f"{args.template} has no tag_policy")
+        raise SystemExit(f"no evaluable tag in {args.template}['index_to_tag']")
 
     payload = {
         "version": template.get("version", 1),
@@ -77,7 +103,10 @@ def main() -> int:
     args.out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {args.out} (source: {args.source})")
     for tag in template["index_to_tag"]:
-        print(f"  {tag:12s} {policy[tag]['threshold']}")
+        if tag in policy:
+            print(f"  {tag:12s} {policy[tag]['threshold']}")
+        else:
+            print(f"  {tag:12s} -")
     return 0
 
 
