@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 
@@ -58,7 +59,10 @@ def main() -> int:
     for entry in evaluation.get("tags") or []:
         tag, value = entry.get("tag"), entry.get(key)
         if tag and value is not None:
-            found[tag] = round(float(value), args.decimals)
+            # Round down, never up: scores saturate at float32 1.0, and a
+            # best threshold of 0.999955 rounded up to 1.0 keeps only the
+            # rows scoring exactly 1.0, which can cost most of the recalls.
+            found[tag] = math.floor(float(value) * 10 ** args.decimals) / 10 ** args.decimals
     if not found:
         raise SystemExit(
             f"{args.eval} has no {key}; rerun eval_behavior.py with this build"
