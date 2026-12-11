@@ -458,6 +458,11 @@ def evaluate_tag(
         "f1": None,
         "best_f1": None,
         "best_f1_threshold": None,
+        "best_tp": None,
+        "best_fp": None,
+        "best_fn": None,
+        "best_precision": None,
+        "best_recall": None,
         "tp": None,
         "fp": None,
         "fn": None,
@@ -503,9 +508,20 @@ def evaluate_tag(
         best = int(np.argmax(f1_curve))
         result["best_f1"] = float(f1_curve[best])
         if pr_thresholds.size:
-            result["best_f1_threshold"] = float(
-                pr_thresholds[min(best, pr_thresholds.size - 1)]
+            best_threshold = float(pr_thresholds[min(best, pr_thresholds.size - 1)])
+            result["best_f1_threshold"] = best_threshold
+            # Operating point at the reported best-F1 threshold, so a policy
+            # built from these thresholds can quote recall and alarm counts.
+            best_predicted = scores >= best_threshold
+            best_tp = int(np.count_nonzero(best_predicted & (col == 1)))
+            best_fp = int(np.count_nonzero(best_predicted & (col == 0)))
+            result["best_tp"] = best_tp
+            result["best_fp"] = best_fp
+            result["best_fn"] = positives - best_tp
+            result["best_precision"] = (
+                best_tp / (best_tp + best_fp) if best_tp + best_fp else 0.0
             )
+            result["best_recall"] = best_tp / positives if positives else 0.0
 
     # Keep every operating point: with drop_intermediate=True, a perfectly
     # separated tag collapses to (0, 0) and (1, 1) and the nearest point to a
@@ -561,6 +577,20 @@ def summarise(results: list[dict], threshold: float, target_fpr: float) -> dict:
         "f1": 2 * precision * recall / (precision + recall)
         if precision + recall else 0.0,
     }
+    if all(r["best_tp"] is not None for r in evaluable):
+        btp = sum(r["best_tp"] for r in evaluable)
+        bfp = sum(r["best_fp"] for r in evaluable)
+        bfn = sum(r["best_fn"] for r in evaluable)
+        bp = btp / (btp + bfp) if btp + bfp else 0.0
+        br = btp / (btp + bfn) if btp + bfn else 0.0
+        summary["at_best_thresholds"] = {
+            "tp": btp,
+            "fp": bfp,
+            "fn": bfn,
+            "precision": bp,
+            "recall": br,
+            "f1": 2 * bp * br / (bp + br) if bp + br else 0.0,
+        }
     return summary
 
 
@@ -726,6 +756,14 @@ def print_report(
             f"P={micro['precision']:.4f}  R={micro['recall']:.4f}  "
             f"F1={micro['f1']:.4f}  (tp={micro['tp']:,} fp={micro['fp']:,} "
             f"fn={micro['fn']:,})"
+        )
+    if summary.get("at_best_thresholds"):
+        best = summary["at_best_thresholds"]
+        print(
+            "At each tag's best-F1 threshold: "
+            f"P={best['precision']:.4f}  R={best['recall']:.4f}  "
+            f"F1={best['f1']:.4f}  (tp={best['tp']:,} fp={best['fp']:,} "
+            f"fn={best['fn']:,})"
         )
     if summary["skipped"]:
         names = ", ".join(
